@@ -8,7 +8,8 @@
 //                                         passkeys?: [{ id, alg, jwk, count, at, used? }] }   (public keys only)
 //   system/invites/<hash of token>.json { email, exp }      (the token itself is only ever in the invite link)
 //   system/passkeys/<hash of id>.json   { email }           (which person a passkey belongs to)
-//   system/challenges/<hash>.json       { kind, email?, exp }  (one passkey ceremony, 5 minutes, used once)
+//   system/challenges/<hash>.json       { kind: 'add', email, exp }  (saving a passkey: signed in, 5 minutes, used once)
+//   (a passkey sign-in challenge is stateless: nonce + expiry + HMAC, so signed-out callers never write to the store)
 //   system/locks/<id>.json              { fails, first, until }  (wrong passcodes, per email and per network address)
 import { HttpError, cleanEmail, whoIs, readPeople, writePeople } from './access.js';
 
@@ -155,22 +156,45 @@ export async function setPasscode(env, email, passcode) {
 // ---- Passkeys: public keys only; the matching private key never leaves the person's device ----
 const passkeyKey = async id => 'system/passkeys/' + (await sha256('be-pk:' + id)).slice(0, 48) + '.json';
 const challengeKey = async c => 'system/challenges/' + (await sha256('be-ch:' + c)).slice(0, 48) + '.json';
-/** A fresh challenge for one passkey ceremony: 'add' (signed-in person saves one) or 'login'. */
+/** A fresh stored challenge for saving a passkey ('add'): only ever made behind sign-in. */
 export async function newChallenge(env, kind, email) {
   const c = b64u(crypto.getRandomValues(new Uint8Array(32)));
   await putJson(env, await challengeKey(c), { kind, email: email || null, exp: Date.now() + CHALLENGE_MIN * 60e3 });
   return c;
 }
-/** Reads the challenge the browser signed and deletes it, so it works once. Throws 401 if unknown, stale or another kind. */
-export async function takeChallenge(env, clientDataJSON, kind) {
+function challengeOf(clientDataJSON) {
   let c;
   try { c = JSON.parse(dec.decode(unb64u(clientDataJSON))).challenge; }
   catch { throw new HttpError(400, 'bad-passkey'); }
   if (!/^[A-Za-z0-9_-]{40,64}$/.test(String(c ?? ''))) throw new HttpError(400, 'bad-passkey');
+  return c;
+}
+/** Reads the challenge the browser signed and deletes it, so it works once. Throws 401 if unknown, stale or another kind. */
+export async function takeChallenge(env, clientDataJSON, kind) {
+  const c = challengeOf(clientDataJSON);
   const key = await challengeKey(c), rec = await getJson(env, key);
   if (rec) await bucket(env).delete(key);
   if (!rec || rec.kind !== kind || !(rec.exp > Date.now())) throw new HttpError(401, 'passkey-expired');
   return { challenge: c, email: rec.email };
+}
+// Sign-in challenges are open to anyone, so they are not stored: 32 bytes = 12 random + 4 expiry (seconds) + 16 HMAC
+// (SESSION_SECRET). Used once: a successful sign-in notes the challenge on that passkey until it expires (notePasskeyUse).
+const loginMac = async (env, head) => (await hmac(setting(env, 'SESSION_SECRET'), 'be-login:' + b64u(head))).slice(0, 16);
+export async function loginChallenge(env) {
+  const head = new Uint8Array(16);
+  crypto.getRandomValues(head.subarray(0, 12));
+  new DataView(head.buffer).setUint32(12, Math.floor(Date.now() / 1000) + CHALLENGE_MIN * 60);
+  const out = new Uint8Array(32); out.set(head); out.set(await loginMac(env, head), 16);
+  return b64u(out);
+}
+const loginExp = c => new DataView(unb64u(c).buffer).getUint32(12) * 1000;
+/** The sign-in challenge the browser signed, if this server made it and it is under 5 minutes old; else 401. */
+export async function openLoginChallenge(env, clientDataJSON) {
+  const c = challengeOf(clientDataJSON), raw = unb64u(c);
+  if (raw.length !== 32 || !same(await loginMac(env, raw.slice(0, 16)), raw.slice(16))) throw new HttpError(401, 'passkey-expired');
+  const exp = loginExp(c);
+  if (!(exp > Date.now() && exp <= Date.now() + CHALLENGE_MIN * 60e3 + 5e3)) throw new HttpError(401, 'passkey-expired');
+  return c;
 }
 /** The user handle a passkey carries: opaque, stable per person, not the email. */
 export const userHandle = async email => b64u(Uint8Array.from((await sha256('be-user:' + email)).slice(0, 32).match(/../g), h => parseInt(h, 16)));
@@ -178,6 +202,10 @@ export async function addPasskey(env, email, key) {
   const c = await credsFor(env, email);
   const keep = (c.passkeys || []).filter(k => k.id !== key.id);
   if (keep.length >= MAX_PASSKEYS) throw new HttpError(409, 'too-many-passkeys');
+  // Attestation is 'none', so the browser picks the id: refuse one already saved by someone else (WebAuthn §7.1 step 22),
+  // or a reader could point another person's passkey at their own account and break that person's sign-in.
+  const owner = cleanEmail((await getJson(env, await passkeyKey(key.id)))?.email);
+  if (owner && owner !== email) throw new HttpError(409, 'passkey-taken');
   await putJson(env, await passkeyKey(key.id), { email });
   await writeCreds(env, email, { ...c, passkeys: [...keep, { ...key, at: new Date().toISOString() }] });
   await markPerson(env, email, { passkey: true });
@@ -190,10 +218,18 @@ export async function findPasskey(env, id) {
   const c = await readCreds(env, email), key = c?.passkeys?.find(k => k.id === id);
   return key ? { email, creds: c, key } : null;
 }
-export async function notePasskeyUse(env, email, id, count) {
+/** Stamps the sign-in on the key and keeps its challenge until expiry, so the same signed answer works once.
+ *  Read-modify-write without an etag: two sign-ins at once can lose a stamp, which is harmless. */
+export async function notePasskeyUse(env, email, id, count, challenge) {
   const c = await readCreds(env, email); if (!c) return;
-  await writeCreds(env, email, { ...c, passkeys: (c.passkeys || []).map(k => k.id === id ? { ...k, count, used: new Date().toISOString() } : k) });
+  const now = Date.now();
+  await writeCreds(env, email, { ...c, passkeys: (c.passkeys || []).map(k => k.id !== id ? k : {
+    ...k, count, used: new Date().toISOString(),
+    seen: [...(k.seen || []).filter(x => loginExp(x) > now), ...(challenge ? [challenge] : [])].slice(-20),
+  }) });
 }
+/** True if this sign-in challenge was already used with this passkey. */
+export const seenChallenge = (key, challenge) => (key.seen || []).includes(challenge);
 
 /** Keeps the admin's view of each person (passcode set? invite waiting?) in the People list. Never fails the caller. */
 async function markPerson(env, email, patch) {

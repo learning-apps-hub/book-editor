@@ -76,6 +76,8 @@ function checkClient(cdBytes, type, want) {
   if (cd.crossOrigin === true) bad('bad-origin');
   return cd;
 }
+// User presence (UP) is required; user verification (UV) is not: the browser asks 'preferred', and a device with no screen lock
+// already holds the 90-day sign-in cookie, so refusing such a device would add little.
 async function checkRp(ad, rpId) { if (!same(ad.rpIdHash, await sha(enc.encode(rpId)))) bad('bad-rp'); if (!ad.up) bad('not-present'); }
 
 /**

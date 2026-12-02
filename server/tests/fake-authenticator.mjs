@@ -33,7 +33,7 @@ export async function authenticator(kind = 'ec', site = {}) {
   const j = await crypto.subtle.exportKey('jwk', keys.publicKey);
   const cose = kind === 'ec' ? new Map([[1, 2], [3, -7], [-1, 1], [-2, unb64u(j.x)], [-3, unb64u(j.y)]])
     : new Map([[1, 3], [3, -257], [-1, unb64u(j.n)], [-2, unb64u(j.e)]]);
-  const id = crypto.getRandomValues(new Uint8Array(20));
+  const id = site.id || crypto.getRandomValues(new Uint8Array(20));
   let count = 0;
   const auth = async (flags, extra = new Uint8Array(0), rp = RPx, c = count) =>
     cat(await sha(enc.encode(rp)), new Uint8Array([flags, c >>> 24, (c >> 16) & 255, (c >> 8) & 255, c & 255]), extra);

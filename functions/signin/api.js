@@ -9,7 +9,7 @@
 import { whoIs, cleanEmail, sameOrigin, HttpError, json, errorResponse } from '../../server/access.js';
 import {
   readCreds, checkPasscode, emailLock, ipLock, checkLocks, addFailure, clearLock, openInvite, useInvite, makeCookie,
-  newChallenge, takeChallenge, findPasskey, notePasskeyUse,
+  loginChallenge, openLoginChallenge, seenChallenge, findPasskey, notePasskeyUse,
 } from '../../server/session.js';
 import { checkAssertion, PasskeyError, site } from '../../server/webauthn.js';
 
@@ -38,20 +38,21 @@ export async function onRequestPost({ request, env }) {
       return signedIn(env, inv.email, c.sv);
     }
     if (b.action === 'pk-begin') {
-      await checkLocks(env, [await ipLock(request)]);
-      return json({ challenge: await newChallenge(env, 'login'), rpId: site(request).rpId });
+      await checkLocks(env, [await ipLock(request)]);                  // a read only: nothing is written before sign-in
+      return json({ challenge: await loginChallenge(env), rpId: site(request).rpId });
     }
     if (b.action === 'pk-login') {
       const ip = await ipLock(request);
       await checkLocks(env, [ip]);
-      const { challenge } = await takeChallenge(env, b.clientDataJSON, 'login');
+      const challenge = await openLoginChallenge(env, b.clientDataJSON);
       const found = await findPasskey(env, b.id);
       const me = found && await listed(found.email, env);
       if (!found || !me) { await addFailure(env, [ip]); throw new HttpError(401, 'passkey-unknown'); }
+      if (seenChallenge(found.key, challenge)) throw new HttpError(401, 'passkey-expired');
       let count;
       try { count = await checkAssertion(b, found.key, { challenge, ...site(request) }); }
       catch (e) { if (!(e instanceof PasskeyError)) throw e; await addFailure(env, [ip]); throw new HttpError(401, 'passkey-bad'); }
-      await notePasskeyUse(env, found.email, found.key.id, count);
+      await notePasskeyUse(env, found.email, found.key.id, count, challenge);
       return signedIn(env, found.email, found.creds.sv);
     }
     if (b.action === 'login') {

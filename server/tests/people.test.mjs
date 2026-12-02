@@ -278,6 +278,22 @@ eq((await pkLogin(await evil.get((await sOpts()).body.challenge))).body.error, '
 for (let i = 0; i < 20; i++) await pkLogin(await phone.get((await sOpts()).body.challenge, { tamper: true }), '5.5.5.5');
 eq((await call(SI.onRequestPost, await req('POST', '/signin/api', { body: { action: 'pk-begin' }, ip: '5.5.5.5' }))).body.error, 'locked', '20 failed passkey tries lock that address');
 eq((await pkLogin(await phone.get((await sOpts()).body.challenge))).status, 200, 'other addresses unaffected');
+{ const chs = () => R2.keys().filter(k => k.startsWith('system/challenges/')).length, before = chs();
+  for (let i = 0; i < 5; i++) await sOpts();
+  eq(chs(), before, 'asking for a passkey sign-in writes nothing to the store'); }
+r = await sOpts();
+const stale = await phone.get(r.body.challenge), fakeCh = r.body.challenge.slice(0, 40) + (r.body.challenge[40] === 'A' ? 'B' : 'A') + r.body.challenge.slice(41);
+eq((await pkLogin(await phone.get(fakeCh))).body.error, 'passkey-expired', 'a challenge this server did not make is refused');
+eq((await call(SI.onRequestPost, await req('POST', '/signin/api', { body: { action: 'pk-login', id: b64u(phone.id), ...stale } }), { ...env, SESSION_SECRET: 'z'.repeat(40) })).body.error,
+  'passkey-expired', 'a challenge from another environment is refused');
+{ const realNow = Date.now; Date.now = () => realNow() + 6 * 60e3;
+  try { eq((await pkLogin(stale)).body.error, 'passkey-expired', 'a sign-in challenge expires after 5 minutes'); } finally { Date.now = realNow; } }
+// Someone else's passkey id: refused, and the owner's passkey keeps working
+const copycat = await authenticator('ec', { rp: host, origin: ORIGIN, id: phone.id });
+r = await pkPost({ action: 'begin' }, 'boss@example.com'); made = await copycat.create(r.body.challenge);
+r = await pkPost({ action: 'finish', ...made }, 'boss@example.com');
+eq([r.status, r.body.error], [409, 'passkey-taken'], "a passkey id saved by another person is refused");
+eq((await pkLogin(await phone.get((await sOpts()).body.challenge))).status, 200, "the owner's passkey still signs in");
 const pkIndex = R2.keys().filter(k => k.startsWith('system/passkeys/'));
 eq(pkIndex.length, 1, 'one passkey index entry');
 ok(!R2.raw().includes('"d":'), 'no private key anywhere in the store');
