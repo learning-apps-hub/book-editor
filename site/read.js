@@ -1,6 +1,7 @@
 // Read: the reader's home and the reading room (Owner 2026-12-02, audit v5: kids and grandparents read first).
 // Pure functions only: app.js owns state, storage, routing and measuring. Everything here is HTML from plain data.
 //   home   "Hi, <name>!", Keep reading (one big Read button), My books as big covers; a ⋯ menu per book (Download PDF; editors also Add/Open)
+//   scene  a holiday room above Keep reading while a theme is on (themes/themes.json): the first books on its shelf, moving parts
 //   reader one page at a time: picture + words in the story languages, two big round page-turn buttons (swipe too),
 //          story languages as buttons, "Aa" text size inside the reader only, a cover page first and The End last
 // Text is sized in rem from html (which follows the device's own text size while Read is on screen, read.css).
@@ -44,12 +45,52 @@ export function pickKeep(books, places, now = Date.now()) {
 }
 export const isNew = (b, places, now = Date.now()) => !places?.[b.id] && !!b.shared && now - Date.parse(b.shared) < NEW_DAYS * 864e5;
 
+/** The holiday theme on today: the first whose from–to dates (MM-DD, may run over New Year) cover the date, else null. */
+export function pickTheme(themes, date = new Date()) {
+  const md = (date.getMonth() + 1) * 100 + date.getDate();
+  const n = s => { const [, m, d] = /^(\d\d)-(\d\d)$/.exec(s) || []; return m ? +m * 100 + +d : 0; };
+  return (themes || []).find(t => {
+    const f = n(t.from), e = n(t.to);
+    return /^[a-z0-9-]+$/.test(t.id || '') && f > 0 && e > 0 && (f <= e ? md >= f && md <= e : md >= f || md <= e);
+  }) || null;
+}
+
+/** The holiday scene. d = { T, esc, id, base, slots: { wide, tall } (themes/<id>/slots.json), books: [{ id, title, cover, at }] }.
+ *  One room picture per screen shape (tall at ≤ 600 px); every part is placed in % of it with --x/--y/--w/--h (wide) and
+ *  --tx/--ty/--tw/--th (tall). A part only one shape has is hidden on the other. Books fill the shelf in the Library's order. */
+export function sceneHtml(d) {
+  const { T, esc, base, slots } = d, W = slots.wide || {}, H = slots.tall || {};
+  const num = v => Number.isFinite(+v) ? +v : 0;
+  const v = (k, s) => s ? `--${k}x:${num(s.x)}%;--${k}y:${num(s.y)}%;--${k}w:${num(s.w)}%;--${k}h:${num(s.h)}%;` : '';
+  const at = (cls, w, t, more = '') => `class="sc-p ${cls}${w ? '' : ' sc-ot'}${t ? '' : ' sc-ow'}" style="${v('', w)}${v('t', t)}${more}"`;
+  const pairs = (a = [], b = []) => Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [a[i], b[i]]);
+  const books = pairs(W.books, H.books).slice(0, d.books.length).map(([w, t], i) => {
+    const b = d.books[i];
+    return `<button ${at('sc-bk', w, t)} data-act="rd-open" data-k="${esc(b.id)}" data-at="${b.at ?? 0}" aria-label="${esc(b.title)}">${b.cover
+      ? `<img src="${esc(b.cover)}" alt="" loading="lazy">` : `<span class="sc-plain"><span>${esc(b.title)}</span></span>`}</button>`;
+  }).join('');
+  const lights = pairs(W.twinkles, H.twinkles).map(([w, t], i) => `<i ${at('sc-tw', w, t, `--d:${((i * 0.37) % 2.2).toFixed(2)}s`)}></i>`).join('');
+  const tr = (s, k) => s ? `--${k}y:${num(s.y) - num(s.h)}%;--${k}h:${num(s.h)}%;` : '';
+  const credits = (W.credits || H.credits || []).map(c => `<li>${esc(T('scCredit', { title: c.title, author: c.author, licence: c.licence }))}${
+    /^https:\/\//.test(c.source || '') ? ` · <a href="${esc(c.source)}" target="_blank" rel="noopener">${esc(new URL(c.source).host)}</a>` : ''}</li>`).join('');
+  return `<section class="sc" data-theme="${esc(d.id)}" aria-label="${esc(T('scShelf'))}">
+    <picture><source media="(max-width: 600px)" srcset="${esc(base)}room-tall.webp" width="${num(H.size?.[0])}" height="${num(H.size?.[1])}">
+      <img class="sc-room" src="${esc(base)}room-wide.webp" alt="" width="${num(W.size?.[0])}" height="${num(W.size?.[1])}"></picture>
+    ${W.fire || H.fire ? `<i ${at('sc-fire', W.fire, H.fire)}></i>` : ''}
+    ${W.window || H.window ? `<i ${at('sc-snow', W.window, H.window)}></i>` : ''}
+    ${lights}
+    ${W.train || H.train ? `<img class="sc-train${W.train ? '' : ' sc-ot'}${H.train ? '' : ' sc-ow'}" src="${esc(base)}train.webp" alt="" style="${tr(W.train, '')}${tr(H.train, 't')}">` : ''}
+    ${books}
+    ${credits ? `<details class="sc-info"><summary aria-label="${esc(T('scInfo'))}" title="${esc(T('scInfo'))}">i</summary><ul>${credits}</ul></details>` : ''}
+  </section>`;
+}
+
 const cover = (esc, src, title) => src
   ? `<span class="rd-cv"><img src="${esc(src)}" alt="" loading="lazy"></span>`
   : `<span class="rd-cv plain"><span>${esc(title)}</span></span>`;
 
 /** The reader's home. d = { T, esc, name, books: [{ id, title, cover, langs, isNew, menu? }], keep: { id, title, cover, at, m, kind } | null,
- *  workshop: bool, menuFor: id | null, uiName, sample: text | '' }. menu = [{ act, label, sub?, disabled?, icon?: 'dl' }] (Download PDF for everyone; editors also get the workshop item). */
+ *  workshop: bool, menuFor: id | null, uiName, sample: text | '', scene: html | '' (sceneHtml) }. menu = [{ act, label, sub?, disabled?, icon?: 'dl' }] (Download PDF for everyone; editors also get the workshop item). */
 export function homeHtml(d) {
   const { T, esc } = d;
   const hi = d.name ? T('rdHi', { name: d.name }) : T('rdHiAnon');
@@ -79,6 +120,7 @@ export function homeHtml(d) {
       ${d.workshop ? `<button class="rd-round" data-act="go" data-k="shelf" aria-label="${esc(T('myShelf'))}" title="${esc(T('myShelf'))}">${ICON.shelf}</button>` : ''}
       <button class="rd-round" data-act="lang-open" aria-haspopup="dialog" aria-label="${esc(T('dispLang'))}: ${esc(d.uiName)}" title="${esc(d.uiName)}">${ICON.globe}</button>
     </header>
+    ${d.scene || ''}
     ${keep}
     <h2 class="rd-shelf-h">${esc(T('rdMyBooks'))}</h2>
     ${d.books.length ? `<ul class="rd-shelf">${d.books.map(book).join('')}</ul>` : `<p class="rd-empty">${esc(T('rdNone'))}</p>`}
