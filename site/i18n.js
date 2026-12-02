@@ -793,6 +793,72 @@ const LIB_TRANSLATIONS = {
 };
 for (const code of Object.keys(UI)) Object.assign(UI[code], LIB_EN, LIB_TRANSLATIONS[code] || {});
 
+// Read: the reader's home and the reading room (Owner 2026-12-02, audit v5); presets the admin sets for each person.
+const READ_EN = {
+  rdHi: 'Hi, {name}!', rdHiAnon: 'Hello!', rdToday: 'What shall we read today?', rdKeep: 'Keep reading', rdNewBook: 'A new book for you',
+  rdRead: 'Read', rdStart: 'Start', rdPage: 'Page {n} of {m}', rdMyBooks: 'My books', rdNew: 'New',
+  rdNone: 'No books here yet. When a book is shared with you, it shows up here.', rdMore: 'More for {title}', rdMe: 'Me and my account',
+  rdBack: 'Back to my books', rdLangs: 'Story languages', rdTurn: 'Turn the page', rdPrev: 'Page before', rdNext: 'Next page',
+  rdEnd: 'The End', rdAgain: 'Read again', rdSize: 'Text size', rdSmaller: 'Smaller', rdBigger: 'Bigger',
+  rdLong: 'This page is long. Make the words smaller?', rdMakeSmaller: 'Make smaller', rdNoThanks: 'No, thanks', rdCover: 'Cover',
+  psSetUp: 'Set up', psChip: 'Set up', psT: 'What {name} sees', psHelp: 'They see this straight away, with no setup step. They can still change it on their own device.',
+  psMenu: 'Menu language', psDevice: "Their device's language", psBooks: 'Each book', psStory: 'Story languages',
+  psStoryHelp: 'None picked: the menu language, else the first one.', psLayout: 'Layout', psNoBooks: 'No books are open to {name} yet. Open one under Library books → Who can see it.',
+  psSaved: 'Saved for {name}',
+};
+const READ_TRANSLATIONS = {
+  zh: { rdHi: '你好，{name}！', rdHiAnon: '你好！', rdToday: '今天读什么呢？', rdKeep: '接着读', rdNewBook: '给你的新书', rdRead: '读', rdStart: '开始',
+    rdPage: '第 {n} 页，共 {m} 页', rdMyBooks: '我的书', rdNew: '新', rdNone: '这里还没有书。有人和你分享书以后，它会出现在这里。', rdMore: '“{title}”的更多选项',
+    rdMe: '我和我的账户', rdBack: '回到我的书', rdLangs: '故事语言', rdTurn: '翻页', rdPrev: '上一页', rdNext: '下一页', rdEnd: '完', rdAgain: '再读一遍',
+    rdSize: '字的大小', rdSmaller: '小一点', rdBigger: '大一点', rdLong: '这一页很长。把字变小一点吗？', rdMakeSmaller: '变小', rdNoThanks: '不用了', rdCover: '封面',
+    psSetUp: '设置', psChip: '已设置', psT: '{name} 看到的样子', psHelp: '他们一打开就是这样，不用自己设置。他们仍可以在自己的设备上更改。', psMenu: '菜单语言',
+    psDevice: '跟随他们设备的语言', psBooks: '每本书', psStory: '故事语言', psStoryHelp: '都不选：用菜单语言，没有就用第一种。', psLayout: '版式',
+    psNoBooks: '还没有向 {name} 开放的书。在“书库里的书 → 谁能看”里开放一本。', psSaved: '已为 {name} 保存' },
+  pl: { rdHi: 'Cześć, {name}!', rdHiAnon: 'Cześć!', rdToday: 'Co dziś czytamy?', rdKeep: 'Czytaj dalej', rdNewBook: 'Nowa książka dla ciebie', rdRead: 'Czytaj', rdStart: 'Zacznij',
+    rdPage: 'Strona {n} z {m}', rdMyBooks: 'Moje książki', rdNew: 'Nowa', rdNone: 'Nie ma tu jeszcze książek. Gdy ktoś udostępni ci książkę, pojawi się tutaj.', rdMore: 'Więcej: {title}',
+    rdMe: 'Ja i moje konto', rdBack: 'Wróć do moich książek', rdLangs: 'Języki opowieści', rdTurn: 'Przewracanie stron', rdPrev: 'Poprzednia strona', rdNext: 'Następna strona', rdEnd: 'Koniec', rdAgain: 'Czytaj jeszcze raz',
+    rdSize: 'Wielkość liter', rdSmaller: 'Mniejsze', rdBigger: 'Większe', rdLong: 'Ta strona jest długa. Zmniejszyć litery?', rdMakeSmaller: 'Zmniejsz', rdNoThanks: 'Nie, dziękuję', rdCover: 'Okładka',
+    psSetUp: 'Ustaw', psChip: 'Ustawione', psT: 'Co widzi {name}', psHelp: 'Widzą to od razu, bez żadnego ustawiania. Nadal mogą to zmienić na swoim urządzeniu.', psMenu: 'Język menu',
+    psDevice: 'Język ich urządzenia', psBooks: 'Każda książka', psStory: 'Języki opowieści', psStoryHelp: 'Nic nie wybrano: język menu, a jeśli go nie ma, pierwszy.', psLayout: 'Układ',
+    psNoBooks: 'Żadna książka nie jest jeszcze otwarta dla: {name}. Otwórz ją w Książki w bibliotece → Kto ją widzi.', psSaved: 'Zapisano dla: {name}' },
+  fr: { rdHi: 'Bonjour, {name} !', rdHiAnon: 'Bonjour !', rdToday: 'Qu’est-ce qu’on lit aujourd’hui ?', rdKeep: 'Continuer la lecture', rdNewBook: 'Un nouveau livre pour toi', rdRead: 'Lire', rdStart: 'Commencer',
+    rdPage: 'Page {n} sur {m}', rdMyBooks: 'Mes livres', rdNew: 'Nouveau', rdNone: 'Pas encore de livres ici. Quand on te partage un livre, il apparaît ici.', rdMore: 'Plus pour {title}',
+    rdMe: 'Moi et mon compte', rdBack: 'Retour à mes livres', rdLangs: 'Langues de l’histoire', rdTurn: 'Tourner la page', rdPrev: 'Page précédente', rdNext: 'Page suivante', rdEnd: 'Fin', rdAgain: 'Relire',
+    rdSize: 'Taille du texte', rdSmaller: 'Plus petit', rdBigger: 'Plus grand', rdLong: 'Cette page est longue. Écrire plus petit ?', rdMakeSmaller: 'Plus petit', rdNoThanks: 'Non merci', rdCover: 'Couverture',
+    psSetUp: 'Régler', psChip: 'Réglé', psT: 'Ce que voit {name}', psHelp: 'Ils le voient tout de suite, sans aucun réglage. Ils peuvent encore le changer sur leur appareil.', psMenu: 'Langue des menus',
+    psDevice: 'La langue de leur appareil', psBooks: 'Chaque livre', psStory: 'Langues de l’histoire', psStoryHelp: 'Aucune choisie : la langue des menus, sinon la première.', psLayout: 'Mise en page',
+    psNoBooks: 'Aucun livre n’est encore ouvert à {name}. Ouvrez-en un dans Livres de la bibliothèque → Qui peut le voir.', psSaved: 'Enregistré pour {name}' },
+  de: { rdHi: 'Hallo, {name}!', rdHiAnon: 'Hallo!', rdToday: 'Was lesen wir heute?', rdKeep: 'Weiterlesen', rdNewBook: 'Ein neues Buch für dich', rdRead: 'Lesen', rdStart: 'Anfangen',
+    rdPage: 'Seite {n} von {m}', rdMyBooks: 'Meine Bücher', rdNew: 'Neu', rdNone: 'Hier sind noch keine Bücher. Wenn jemand ein Buch mit dir teilt, erscheint es hier.', rdMore: 'Mehr zu {title}',
+    rdMe: 'Ich und mein Konto', rdBack: 'Zurück zu meinen Büchern', rdLangs: 'Sprachen der Geschichte', rdTurn: 'Umblättern', rdPrev: 'Seite davor', rdNext: 'Nächste Seite', rdEnd: 'Ende', rdAgain: 'Noch einmal lesen',
+    rdSize: 'Schriftgröße', rdSmaller: 'Kleiner', rdBigger: 'Größer', rdLong: 'Diese Seite ist lang. Die Schrift kleiner machen?', rdMakeSmaller: 'Kleiner machen', rdNoThanks: 'Nein, danke', rdCover: 'Titelseite',
+    psSetUp: 'Einrichten', psChip: 'Eingerichtet', psT: 'Was {name} sieht', psHelp: 'Sie sehen es sofort, ohne etwas einzustellen. Auf ihrem Gerät können sie es trotzdem ändern.', psMenu: 'Menüsprache',
+    psDevice: 'Die Sprache ihres Geräts', psBooks: 'Jedes Buch', psStory: 'Sprachen der Geschichte', psStoryHelp: 'Keine gewählt: die Menüsprache, sonst die erste.', psLayout: 'Layout',
+    psNoBooks: 'Für {name} ist noch kein Buch freigegeben. Gib eines frei unter Bücher in der Bibliothek → Wer es sehen kann.', psSaved: 'Für {name} gespeichert' },
+  es: { rdHi: '¡Hola, {name}!', rdHiAnon: '¡Hola!', rdToday: '¿Qué leemos hoy?', rdKeep: 'Seguir leyendo', rdNewBook: 'Un libro nuevo para ti', rdRead: 'Leer', rdStart: 'Empezar',
+    rdPage: 'Página {n} de {m}', rdMyBooks: 'Mis libros', rdNew: 'Nuevo', rdNone: 'Todavía no hay libros. Cuando alguien comparta un libro contigo, aparecerá aquí.', rdMore: 'Más de {title}',
+    rdMe: 'Yo y mi cuenta', rdBack: 'Volver a mis libros', rdLangs: 'Idiomas del cuento', rdTurn: 'Pasar la página', rdPrev: 'Página anterior', rdNext: 'Página siguiente', rdEnd: 'Fin', rdAgain: 'Leer otra vez',
+    rdSize: 'Tamaño del texto', rdSmaller: 'Más pequeño', rdBigger: 'Más grande', rdLong: 'Esta página es larga. ¿Hacer la letra más pequeña?', rdMakeSmaller: 'Más pequeña', rdNoThanks: 'No, gracias', rdCover: 'Portada',
+    psSetUp: 'Preparar', psChip: 'Preparado', psT: 'Lo que ve {name}', psHelp: 'Lo ven enseguida, sin ningún ajuste. Aún pueden cambiarlo en su propio dispositivo.', psMenu: 'Idioma del menú',
+    psDevice: 'El idioma de su dispositivo', psBooks: 'Cada libro', psStory: 'Idiomas del cuento', psStoryHelp: 'Ninguno elegido: el idioma del menú, si no, el primero.', psLayout: 'Diseño',
+    psNoBooks: 'Todavía no hay libros abiertos para {name}. Abre uno en Libros de la biblioteca → Quién puede verlo.', psSaved: 'Guardado para {name}' },
+  ja: { rdHi: 'こんにちは、{name}さん！', rdHiAnon: 'こんにちは！', rdToday: 'きょうは なにを よもうかな？', rdKeep: 'つづきを よむ', rdNewBook: 'あたらしい本', rdRead: 'よむ', rdStart: 'はじめる',
+    rdPage: '{m}ページ中 {n}ページ', rdMyBooks: 'わたしの本', rdNew: 'あたらしい', rdNone: 'まだ本がありません。本が共有されると、ここに出てきます。', rdMore: '「{title}」のメニュー',
+    rdMe: 'わたしとアカウント', rdBack: 'わたしの本にもどる', rdLangs: 'おはなしの言語', rdTurn: 'ページをめくる', rdPrev: 'まえのページ', rdNext: 'つぎのページ', rdEnd: 'おしまい', rdAgain: 'もういちど よむ',
+    rdSize: '文字の大きさ', rdSmaller: '小さく', rdBigger: '大きく', rdLong: 'このページは長いです。文字を小さくしますか？', rdMakeSmaller: '小さくする', rdNoThanks: 'いいえ', rdCover: '表紙',
+    psSetUp: '設定', psChip: '設定済み', psT: '{name}さんに見えるもの', psHelp: '開くとすぐにこうなり、設定はいりません。自分の端末で変えることもできます。', psMenu: 'メニューの言語',
+    psDevice: '端末の言語に合わせる', psBooks: '本ごと', psStory: 'おはなしの言語', psStoryHelp: '何も選ばないとき：メニューの言語、なければ最初の言語。', psLayout: 'レイアウト',
+    psNoBooks: '{name}さんに公開している本はまだありません。「ライブラリの本 → 見られる人」で公開してください。', psSaved: '{name}さんの設定を保存しました' },
+  ko: { rdHi: '안녕, {name}!', rdHiAnon: '안녕하세요!', rdToday: '오늘은 뭘 읽을까?', rdKeep: '이어 읽기', rdNewBook: '새 책이 왔어요', rdRead: '읽기', rdStart: '시작',
+    rdPage: '{m}쪽 중 {n}쪽', rdMyBooks: '내 책', rdNew: '새 책', rdNone: '아직 책이 없어요. 누가 책을 나눠 주면 여기에 나와요.', rdMore: '“{title}” 더 보기',
+    rdMe: '나와 내 계정', rdBack: '내 책으로 돌아가기', rdLangs: '이야기 언어', rdTurn: '책장 넘기기', rdPrev: '앞 쪽', rdNext: '다음 쪽', rdEnd: '끝', rdAgain: '다시 읽기',
+    rdSize: '글자 크기', rdSmaller: '작게', rdBigger: '크게', rdLong: '이 쪽은 길어요. 글자를 작게 할까요?', rdMakeSmaller: '작게 하기', rdNoThanks: '괜찮아요', rdCover: '표지',
+    psSetUp: '설정', psChip: '설정함', psT: '{name} 님에게 보이는 화면', psHelp: '따로 설정하지 않아도 바로 이렇게 보여요. 자기 기기에서 바꿀 수도 있어요.', psMenu: '메뉴 언어',
+    psDevice: '기기 언어 따르기', psBooks: '책마다', psStory: '이야기 언어', psStoryHelp: '아무것도 고르지 않으면: 메뉴 언어, 없으면 첫 번째 언어.', psLayout: '레이아웃',
+    psNoBooks: '아직 {name} 님에게 열린 책이 없어요. 서재의 책 → 볼 수 있는 사람에서 열어 주세요.', psSaved: '{name} 님 설정을 저장했어요' },
+};
+for (const code of Object.keys(UI)) Object.assign(UI[code], READ_EN, READ_TRANSLATIONS[code] || {});
+
 // A language's own name for itself, for story languages (any code, not only the display languages).
 // `names` = the book's optional languageNames (typed-in languages); shown first.
 export function langName(code, names) {

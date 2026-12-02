@@ -123,7 +123,7 @@ export async function whoIs(email, env) {
   const people = await peopleNow(env);
   const p = people.find(x => x.email === email);
   if (!p) throw new HttpError(403, 'not-listed');
-  return { email, role: p.role === 'admin' ? 'admin' : 'reader', fixed: false, name: p.name || '' };
+  return { email, role: p.role === 'admin' ? 'admin' : 'reader', fixed: false, name: p.name || '', ...(p.preset ? { preset: p.preset } : {}) };
 }
 export const forgetPeopleCache = () => { peopleCache = null; };
 

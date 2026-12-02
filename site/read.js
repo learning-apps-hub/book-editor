@@ -1,0 +1,143 @@
+// Read: the reader's home and the reading room (Owner 2026-12-02, audit v5: kids and grandparents read first).
+// Pure functions only: app.js owns state, storage, routing and measuring. Everything here is HTML from plain data.
+//   home   "Hi, <name>!", Keep reading (one big Read button), My books as big covers; editors get a ⋯ menu per book
+//   reader one page at a time: picture + words in the story languages, two big round page-turn buttons (swipe too),
+//          story languages as buttons, "Aa" text size inside the reader only, a cover page first and The End last
+// Text is sized in rem from html (which follows the device's own text size while Read is on screen, read.css).
+
+export const SIZES = [0.8, 0.9, 1, 1.15, 1.3];   // reader text size steps (× the device's size)
+export const SIZE_DEFAULT = 2;
+export const NEW_DAYS = 30;                       // a book shared this recently and never opened here shows "New"
+
+const ICON = {
+  read: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2-1.5-5-2-8-1.5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5v-13c-3-.5-6 0-8 1.5z"/><path d="M12 6v13"/></svg>',
+  globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>',
+  shelf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M2 21h20"/><rect x="4" y="5" width="4" height="16"/><rect x="9" y="3" width="4" height="18"/><path d="M14.6 6.4l3.8-1 3.4 14.6-3.8 1z"/></svg>',
+  person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>',
+  pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  prev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+  next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+};
+
+/** Which story languages to show: the reader's own pick on this device, else the admin's preset, else the menu language, else the first. */
+export function shownLangs(bookLangs, { device, preset, ui } = {}) {
+  const langs = bookLangs || [];
+  for (const pick of [device, preset]) {
+    const ok = (pick || []).filter(l => langs.includes(l));
+    if (ok.length) return ok;
+  }
+  return [langs.includes(ui) ? ui : langs[0]].filter(Boolean);
+}
+
+/** The book for "Keep reading": the most recently read one that is started and not finished, else a new one, else none.
+ *  places = { id: { at, m, t } } (this device); books = Library entries (newest first). */
+export function pickKeep(books, places, now = Date.now()) {
+  const ids = new Set(books.map(b => b.id));
+  const going = Object.entries(places || {}).filter(([id, p]) => ids.has(id) && p.at >= 1 && p.at <= p.m)
+    .sort((a, b) => b[1].t - a[1].t)[0];
+  if (going) return { id: going[0], at: going[1].at, m: going[1].m, kind: 'keep' };
+  const fresh = books.find(b => !places?.[b.id]);
+  return fresh ? { id: fresh.id, at: 0, m: 0, kind: 'new' } : null;
+}
+export const isNew = (b, places, now = Date.now()) => !places?.[b.id] && !!b.shared && now - Date.parse(b.shared) < NEW_DAYS * 864e5;
+
+const cover = (esc, src, title) => src
+  ? `<span class="rd-cv"><img src="${esc(src)}" alt="" loading="lazy"></span>`
+  : `<span class="rd-cv plain"><span>${esc(title)}</span></span>`;
+
+/** The reader's home. d = { T, esc, name, books: [{ id, title, cover, langs, isNew, menu? }], keep: { id, title, cover, at, m, kind } | null,
+ *  workshop: bool, menuFor: id | null, uiName, sample: text | '' }. menu = [{ act, label, sub?, disabled? }] (editors only). */
+export function homeHtml(d) {
+  const { T, esc } = d;
+  const hi = d.name ? T('rdHi', { name: d.name }) : T('rdHiAnon');
+  const k = d.keep;
+  const keep = k ? `<section class="rd-keep" aria-labelledby="rd-kh">
+      ${cover(esc, k.cover, k.title)}
+      <div class="rd-keep-t">
+        <h2 id="rd-kh">${esc(T(k.kind === 'keep' ? 'rdKeep' : 'rdNewBook'))}</h2>
+        <h3>${esc(k.title)}</h3>
+        ${k.kind === 'keep' ? `<div class="rd-bar" role="progressbar" aria-label="${esc(T('rdPage', { n: k.at, m: k.m }))}" aria-valuemin="1" aria-valuemax="${k.m}" aria-valuenow="${k.at}"><i style="width:${Math.round(k.at / k.m * 100)}%"></i></div>
+        <p class="rd-pg">${esc(T('rdPage', { n: k.at, m: k.m }))}</p>` : ''}
+        <button class="rd-big" data-act="rd-open" data-k="${esc(k.id)}" data-at="${k.at}">${ICON.read}<span>${esc(T(k.kind === 'keep' ? 'rdRead' : 'rdStart'))}</span></button>
+      </div></section>` : '';
+  const book = b => `<li class="rd-book">
+      ${b.isNew ? `<span class="rd-new">${esc(T('rdNew'))}</span>` : ''}
+      <button class="rd-open" data-act="rd-open" data-k="${esc(b.id)}" data-at="${b.at ?? 0}">
+        ${cover(esc, b.cover, b.title)}<span class="rd-t">${esc(b.title)}</span><span class="rd-l">${esc(b.langs.join(' · '))}</span></button>
+      ${b.menu ? `<button class="rd-round rd-more" data-act="rd-menu" data-k="${esc(b.id)}" aria-label="${esc(T('rdMore', { title: b.title }))}" aria-haspopup="menu" aria-expanded="${d.menuFor === b.id}">${ICON.more}</button>` : ''}
+      ${b.menu && d.menuFor === b.id ? `<div class="rd-menu" role="menu" aria-label="${esc(b.title)}"><div class="rd-menu-t">${esc(b.title)}</div>
+        ${b.menu.map(m => `<button role="menuitem" data-act="${esc(m.act)}" data-k="${esc(b.id)}" ${m.disabled ? 'disabled' : ''}>${ICON.pen}<span>${esc(m.label)}${m.sub ? `<small>${esc(m.sub)}</small>` : ''}</span></button>`).join('')}
+      </div>` : ''}
+    </li>`;
+  return `<div class="rd-home">
+    <header class="rd-top">
+      <button class="rd-me" data-act="go" data-k="settings" aria-label="${esc(T('rdMe'))}">${d.name ? esc([...d.name][0].toLocaleUpperCase()) : ICON.person}</button>
+      <div class="rd-hello"><h1>${esc(hi)}</h1><p>${esc(T('rdToday'))}</p></div>
+      ${d.workshop ? `<button class="rd-round" data-act="go" data-k="shelf" aria-label="${esc(T('myShelf'))}" title="${esc(T('myShelf'))}">${ICON.shelf}</button>` : ''}
+      <button class="rd-round" data-act="lang-open" aria-haspopup="dialog" aria-label="${esc(T('dispLang'))}: ${esc(d.uiName)}" title="${esc(d.uiName)}">${ICON.globe}</button>
+    </header>
+    ${keep}
+    <h2 class="rd-shelf-h">${esc(T('rdMyBooks'))}</h2>
+    ${d.books.length ? `<ul class="rd-shelf">${d.books.map(book).join('')}</ul>` : `<p class="rd-empty">${esc(T('rdNone'))}</p>`}
+    ${d.sample ? `<p class="rd-sample">${esc(d.sample)}</p>` : ''}
+  </div>`;
+}
+
+const paras = (esc, t) => String(t || '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
+
+/** The reading room. d = { T, esc, id, title, langs: [{ code, label }], shown: [codes], at, m, size,
+ *  page: { pic, title: {l: text}, text: {l: text} } (at 1..m) | { pic } (at 0, the cover), sizeOpen, hint }.
+ *  at = 0 cover · 1..m pages · m + 1 The End. */
+export function readerHtml(d) {
+  const { T, esc, at, m } = d;
+  const end = at > m;
+  let body;
+  if (end) {
+    body = `<section class="rd-end"><div class="rd-star" aria-hidden="true"></div><h2>${esc(T('rdEnd'))}</h2>
+      <div class="rd-row"><button class="rd-big" data-act="rd-go" data-k="0">${ICON.read}<span>${esc(T('rdAgain'))}</span></button>
+      <button class="rd-big soft" data-act="go" data-k="library">${esc(T('rdMyBooks'))}</button></div></section>`;
+  } else if (at === 0) {
+    body = `<section class="rd-page rd-coverpage" aria-label="${esc(T('rdCover'))}">
+      <div class="rd-pic">${d.page.pic ? `<img src="${esc(d.page.pic)}" alt="">` : `<span class="rd-cv plain"><span>${esc(d.title)}</span></span>`}</div>
+      <div class="rd-cover-t"><h2 lang="${esc(d.shown[0])}">${esc(d.title)}</h2>
+        <button class="rd-big" data-act="rd-go" data-k="1">${ICON.read}<span>${esc(T('rdStart'))}</span></button></div></section>`;
+  } else {
+    const words = d.shown.map((l, i) => {
+      const t = d.page.text?.[l];
+      return `<div class="rd-w${i ? ' second' : ''}" lang="${esc(l)}">${i === 0 && d.page.title?.[l] ? `<h2>${esc(d.page.title[l])}</h2>` : ''}${t ? paras(esc, t) : `<p class="rd-gap">${esc(T('noWords'))}</p>`}</div>`;
+    }).join('');
+    body = `<section class="rd-page" aria-label="${esc(T('rdPage', { n: at, m }))}">
+      ${d.page.pic ? `<div class="rd-pic"><img src="${esc(d.page.pic)}" alt=""></div>` : ''}
+      <div class="rd-words">${words}</div></section>`;
+  }
+  const dots = m <= 24
+    ? `<div class="rd-dots" aria-hidden="true">${Array.from({ length: m + 2 }, (_, i) => `<i class="${i === at ? 'on' : ''}${i === 0 || i > m ? ' cap' : ''}"></i>`).join('')}</div>`
+    : `<div class="rd-pn">${at === 0 ? esc(T('rdCover')) : end ? esc(T('rdEnd')) : esc(T('rdPage', { n: at, m }))}</div>`;
+  const size = d.sizeOpen ? `<div class="rd-pop" role="group" aria-label="${esc(T('rdSize'))}">
+      <button data-act="rd-size" data-k="-1" ${d.size <= 0 ? 'disabled' : ''}><span class="a1">A</span>${esc(T('rdSmaller'))}</button>
+      <button data-act="rd-size" data-k="1" ${d.size >= SIZES.length - 1 ? 'disabled' : ''}><span class="a2">A</span>${esc(T('rdBigger'))}</button></div>` : '';
+  const hint = `<div class="rd-hint" role="status" ${d.hint ? '' : 'hidden'}><p>${esc(T('rdLong'))}</p>
+      <div class="rd-row"><button class="rd-chip on" data-act="rd-hint-yes">${esc(T('rdMakeSmaller'))}</button><button class="rd-chip" data-act="rd-hint-no">${esc(T('rdNoThanks'))}</button></div></div>`;
+  return `<div class="rd-reader" style="--rd-s:${SIZES[d.size] ?? 1}">
+    <header class="rd-rtop">
+      <button class="rd-round" data-act="go" data-k="library" aria-label="${esc(T('rdBack'))}">${ICON.close}</button>
+      <div class="rd-title" lang="${esc(d.shown[0])}">${esc(d.title)}</div>
+      <button class="rd-round rd-aa" data-act="rd-aa" aria-label="${esc(T('rdSize'))}" aria-expanded="${!!d.sizeOpen}"><span aria-hidden="true">A<small>a</small></span></button>
+      ${size}${hint}
+    </header>
+    ${d.langs.length > 1 ? `<div class="rd-langs" role="group" aria-label="${esc(T('rdLangs'))}">${d.langs.map(l =>
+      `<button class="rd-chip" lang="${esc(l.code)}" data-act="rd-lang" data-k="${esc(l.code)}" aria-pressed="${d.shown.includes(l.code)}">${esc(l.label)}</button>`).join('')}</div>` : ''}
+    ${body}
+    <nav class="rd-bottom" aria-label="${esc(T('rdTurn'))}">
+      <button class="rd-turn" data-act="rd-go" data-k="${at - 1}" ${at <= 0 ? 'disabled' : ''} aria-label="${esc(T('rdPrev'))}">${ICON.prev}</button>
+      ${dots}
+      <button class="rd-turn" data-act="rd-go" data-k="${at + 1}" ${end ? 'disabled' : ''} aria-label="${esc(T('rdNext'))}">${ICON.next}</button>
+    </nav>
+  </div>`;
+}
+
+/** Story fit (Owner 2026-12-02): a page should fit in one or two screens. True when the words run past two
+ *  screens of the page box, so the reader is offered smaller words right then (never as a setup step). */
+export const tooLong = (scrollHeight, clientHeight) => clientHeight > 0 && scrollHeight > clientHeight * 2 + 1;

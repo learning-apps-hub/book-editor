@@ -142,6 +142,30 @@ eq([r.body.books[0].bookVersion, r.body.books[0].round, r.body.books[0].cover, r
 ok(R2.keys().filter(k => k.startsWith('books/fox/')).every(k => k.startsWith(`books/fox/${v2}/`)), 'old copy and unfinished upload removed');
 eq((await lib('fox/pictures/colour/01.png', 'ed@example.com')).status, 200, 'new picture served');
 
+// ---- Presets: what the admin sets up for one person (Owner 2026-12-02, audit v5 Q1) ----
+const ME = await import('../../functions/api/me.js');
+const preset = (as, email, p) => call(PPL.onRequestPost, req('POST', '/api/admin/people', { as, body: { action: 'preset', email, preset: p } }));
+eq((await preset('ed@example.com', 'rita@example.com', { ui: 'zh' })).status, 403, 'preset: admins only');
+eq((await preset('boss@example.com', 'ghost@example.com', { ui: 'zh' })).status, 404, 'preset: unknown person');
+r = await preset('boss@example.com', 'rita@example.com',
+  { ui: 'zh', extra: 1, books: { fox: { story: ['zh', 'en', 'zh', 'xx', '<b>'], layout: 'tv', who: 'x' }, 'bad id!': { layout: 'a5' }, owl: { layout: 'poster' } } });
+eq(r.status, 200, 'preset saved');
+eq(r.body.people.find(p => p.email === 'rita@example.com').preset, { ui: 'zh', books: { fox: { story: ['zh', 'en', 'xx'], layout: 'tv' } } }, 'preset cleaned: known keys, deduped, bad values dropped');
+eq(r.body.people.find(p => p.email === 'rita@example.com').name, 'Rita', 'preset keeps name and role');
+l = await lib('library.json', 'rita@example.com');
+eq([l.body.books[0].story, l.body.books[0].layout], [['zh', 'en'], 'tv'], 'Library gives Rita her story languages (only ones the book has) and layout');
+l = await lib('library.json', 'ed@example.com');
+ok(!('story' in l.body.books[0]) && !('layout' in l.body.books[0]), 'no preset for Ed → none in his list');
+ok(!JSON.stringify(l.body).includes('rita'), "Ed never sees Rita's preset");
+let me = await call(ME.onRequestGet, req('GET', '/api/me', { as: 'rita@example.com' }));
+eq([me.body.name, me.body.ui], ['Rita', 'zh'], '/api/me: name + menu language');
+r = await call(PPL.onRequestPost, req('POST', '/api/admin/people', { as: 'boss@example.com', body: { email: 'rita@example.com', name: 'Rita B', role: 'reader' } }));
+eq(r.body.people.find(p => p.email === 'rita@example.com').preset?.ui, 'zh', 'changing name keeps the preset');
+r = await preset('boss@example.com', 'rita@example.com', null);
+ok(!('preset' in r.body.people.find(p => p.email === 'rita@example.com')), 'null clears the preset');
+me = await call(ME.onRequestGet, req('GET', '/api/me', { as: 'rita@example.com' }));
+ok(!('ui' in me.body), '/api/me: no ui once cleared');
+
 // ---- Send back into the inbox ----
 const changes = { format: 'book-editor-changes', formatVersion: 1, book: { id: 'fox', bookVersion: 3 }, round: 1, send: 'rewrite', changes: [], edits: [], comments: [{ spread: 1, text: 'nice' }] };
 const send = (as, body, origin) => call(IN.onRequestPost, req('POST', '/api/inbox', { as, body, origin }));

@@ -222,3 +222,12 @@ mark.flash { outline-offset: 1px; }
 .accsheet .prs .seg { flex-wrap: nowrap; }
 .accsheet .prs .seg button { min-height: 44px; font-size: 15px; padding: 4px 12px; }
 .rochip { align-self: flex-start; font-weight: 700; }
+
+/* Set up sheet (Settings → People → Set up): what one person sees first (Owner 2026-12-02, audit v5 Q1) */
+.presheet h3.fl { margin: 14px 0 6px; }
+.seg.wrapseg { display: flex; flex-wrap: wrap; gap: 6px; border: 0; background: none; border-radius: 0; overflow: visible; }
+.seg.wrapseg button, .presheet .seg button { min-height: 44px; }
+.seg.wrapseg button, .seg.wrapseg button + button { border: 1px solid var(--line); border-radius: 999px; background: var(--card); }
+.seg.wrapseg button[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; }
+.pslist .psbook { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 12px 0; border-top: 1px solid var(--line); }
+.pslist .psbook b { font-family: var(--serif); font-size: 18px; }
