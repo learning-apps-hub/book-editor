@@ -40,6 +40,10 @@ eq(html.includes('&lt;b&gt;hi&lt;/b&gt;') && !html.includes('<b>hi'), true, 'wor
 eq(html.indexOf('lang="zh"><h2>') < html.indexOf('class="rd-w second" lang="en"'), true, 'first shown language first, the second below');
 eq((html.match(/class="rd-dots"/g) || []).length, 1, 'dots for a short book');
 eq(R.readerHtml({ T, esc, id: 'b', title: 'T', at: 4, m: 3, size: 2, shown: ['en'], langs: [], page: {} }).includes('rd-end'), true, 'past the last page → The End');
+const hinted = R.readerHtml({ T, esc, id: 'b', title: 'T', at: 1, m: 3, size: 2, shown: ['en'], hint: true, langs: [{ code: 'en', label: 'English' }, { code: 'zh', label: '中文' }], page: { text: { en: 'x' } } });
+eq(hinted.indexOf('class="rd-hint"') > hinted.indexOf('class="rd-langs"') && hinted.indexOf('class="rd-hint"') < hinted.indexOf('class="rd-page"'), true, 'long-page offer opens under the language buttons, not over them');
+const hinted1 = R.readerHtml({ T, esc, id: 'b', title: 'T', at: 1, m: 3, size: 2, shown: ['en'], hint: true, langs: [{ code: 'en', label: 'English' }], page: { text: { en: 'x' } } });
+eq(hinted1.indexOf('class="rd-hint"') > 0 && hinted1.indexOf('class="rd-hint"') < hinted1.indexOf('</header>'), true, 'one-language book: the offer stays under the header');
 
 // holiday theme: first theme whose MM-DD dates cover today (may run over New Year); bad ids never picked
 const TH = [{ id: 'xmas', from: '12-01', to: '01-06' }, { id: 'spring', from: '03-20', to: '04-10' }, { id: '../x', from: '01-01', to: '12-31' }];

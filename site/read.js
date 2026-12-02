@@ -175,10 +175,10 @@ export function readerHtml(d) {
       <button class="rd-round" data-act="go" data-k="library" aria-label="${esc(T('rdBack'))}">${ICON.close}</button>
       <div class="rd-title" lang="${esc(d.shown[0])}">${esc(d.title)}</div>
       <button class="rd-round rd-aa" data-act="rd-aa" aria-label="${esc(T('rdSize'))}" aria-expanded="${!!d.sizeOpen}"><span aria-hidden="true">A<small>a</small></span></button>
-      ${size}${hint}
+      ${size}${d.langs.length > 1 ? '' : hint}
     </header>
     ${d.langs.length > 1 ? `<div class="rd-langs" role="group" aria-label="${esc(T('rdLangs'))}">${d.langs.map(l =>
-      `<button class="rd-chip" lang="${esc(l.code)}" data-act="rd-lang" data-k="${esc(l.code)}" aria-pressed="${d.shown.includes(l.code)}">${esc(l.label)}</button>`).join('')}</div>` : ''}
+      `<button class="rd-chip" lang="${esc(l.code)}" data-act="rd-lang" data-k="${esc(l.code)}" aria-pressed="${d.shown.includes(l.code)}">${esc(l.label)}</button>`).join('')}${hint}</div>` : ''}
     ${body}
     <nav class="rd-bottom" aria-label="${esc(T('rdTurn'))}">
       <button class="rd-turn" data-act="rd-go" data-k="${at - 1}" ${at <= 0 ? 'disabled' : ''} aria-label="${esc(T('rdPrev'))}">${ICON.prev}</button>

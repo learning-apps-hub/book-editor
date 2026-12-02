@@ -151,7 +151,8 @@ html.rdmode body {
 .rd-hint { left: 1rem; max-width: 26rem; margin-left: auto; padding: .9rem 1rem; border: 3px solid var(--rd-amber); }
 .rd-hint p { margin: 0 0 .6rem; font-weight: 800; font-size: 1.05rem; }
 .rd-hint .rd-row { display: flex; gap: .5rem; flex-wrap: wrap; }
-.rd-langs { display: flex; gap: .4rem; flex-wrap: wrap; padding: 0 1rem .5rem; font-size: 1rem; }
+.rd-langs { display: flex; gap: .4rem; flex-wrap: wrap; padding: 0 1rem .5rem; font-size: 1rem; position: relative; }
+/* The long-page offer opens under the language buttons, never over them (real-book test, 2 Dec). */
 .rd-chip { min-height: 2.75rem; min-width: 2.75rem; padding: 0 1rem; border-radius: 2rem; border: 2px solid var(--rd-line);
   background: var(--rd-card); font-weight: 900; font-size: .95rem; }
 .rd-chip[aria-pressed="true"], .rd-chip.on { background: var(--green); border-color: var(--green); color: #fff !important; }
