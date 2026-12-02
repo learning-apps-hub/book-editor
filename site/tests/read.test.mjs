@@ -40,4 +40,41 @@ eq(html.includes('&lt;b&gt;hi&lt;/b&gt;') && !html.includes('<b>hi'), true, 'wor
 eq(html.indexOf('lang="zh"><h2>') < html.indexOf('class="rd-w second" lang="en"'), true, 'first shown language first, the second below');
 eq((html.match(/class="rd-dots"/g) || []).length, 1, 'dots for a short book');
 eq(R.readerHtml({ T, esc, id: 'b', title: 'T', at: 4, m: 3, size: 2, shown: ['en'], langs: [], page: {} }).includes('rd-end'), true, 'past the last page → The End');
+const hinted = R.readerHtml({ T, esc, id: 'b', title: 'T', at: 1, m: 3, size: 2, shown: ['en'], hint: true, langs: [{ code: 'en', label: 'English' }, { code: 'zh', label: '中文' }], page: { text: { en: 'x' } } });
+eq(hinted.indexOf('class="rd-hint"') > hinted.indexOf('class="rd-langs"') && hinted.indexOf('class="rd-hint"') < hinted.indexOf('class="rd-page"'), true, 'long-page offer opens under the language buttons, not over them');
+const hinted1 = R.readerHtml({ T, esc, id: 'b', title: 'T', at: 1, m: 3, size: 2, shown: ['en'], hint: true, langs: [{ code: 'en', label: 'English' }], page: { text: { en: 'x' } } });
+eq(hinted1.indexOf('class="rd-hint"') > 0 && hinted1.indexOf('class="rd-hint"') < hinted1.indexOf('</header>'), true, 'one-language book: the offer stays under the header');
+
+// holiday theme: first theme whose MM-DD dates cover today (may run over New Year); bad ids never picked
+const TH = [{ id: 'xmas', from: '12-01', to: '01-06' }, { id: 'spring', from: '03-20', to: '04-10' }, { id: '../x', from: '01-01', to: '12-31' }];
+eq(R.pickTheme(TH, new Date(2026, 11, 2))?.id, 'xmas', '2 Dec → xmas');
+eq(R.pickTheme(TH, new Date(2027, 0, 6))?.id, 'xmas', '6 Jan → xmas (over New Year, last day)');
+eq(R.pickTheme(TH, new Date(2027, 0, 7)), null, '7 Jan → none (a bad id is never picked)');
+eq(R.pickTheme(TH, new Date(2027, 3, 1))?.id, 'spring', '1 Apr → spring');
+eq(R.pickTheme([{ id: 'x', from: 'bad', to: '01-01' }], new Date(2027, 0, 1)), null, 'unreadable dates → none');
+eq(R.pickTheme(null), null, 'no list → none');
+
+// scene: books fill the shelf in order, wide + tall places on one button, parts only one shape has are hidden on the other
+const slots = { wide: { size: [2000, 1000], books: [{ x: 1, y: 2, w: 3, h: 4 }, { x: 5, y: 2, w: 3, h: 4 }, { x: 9, y: 2, w: 3, h: 4 }],
+  window: { x: 50, y: 20, w: 10, h: 20 }, fire: { x: 30, y: 60, w: 10, h: 18 }, twinkles: [{ x: 80, y: 50 }, { x: 81, y: 40 }], train: { y: 93, h: 9 },
+  credits: [{ title: 'Pack', author: 'Ann', licence: 'CC-BY-4.0', source: 'https://example.com/pack' }] },
+  tall: { size: [1170, 1462], books: [{ x: 6, y: 17, w: 13, h: 15 }], window: null, twinkles: [{ x: 90, y: 70 }], train: { y: 97, h: 9 } } };
+const T2 = (k, v) => k === 'scCredit' ? `${v.title} by ${v.author}, ${v.licence}` : k;
+const sc = R.sceneHtml({ T: T2, esc, id: 'xmas', base: 'themes/xmas/', slots, books: [{ id: 'a', title: 'A <b>', at: 3 }, { id: 'b', title: 'B', cover: 'c.png' }] });
+eq((sc.match(/class="sc-p sc-bk/g) || []).length, 2, 'two books → two shelf buttons');
+eq(/data-act="rd-open" data-k="a" data-at="3" aria-label="A &lt;b&gt;"/.test(sc), true, 'a shelf book opens like a cover, title escaped');
+eq(/class="sc-p sc-bk" style="--x:1%;--y:2%;--w:3%;--h:4%;--tx:6%;--ty:17%;--tw:13%;--th:15%;"/.test(sc), true, 'first book has both places');
+eq(/class="sc-p sc-bk sc-ow"/.test(sc), true, 'second book: wide only (tall shelf has one place)');
+eq(/class="sc-p sc-snow sc-ow"/.test(sc), true, 'snow window: wide only');
+eq((sc.match(/sc-tw/g) || []).length, 2, 'tree lights: one per wide/tall pair');
+eq(sc.includes('--y:84%;--h:9%;--ty:88%;--th:9%;'), true, 'train sits on the floor line (top = y − h)');
+eq(sc.includes('<source media="(max-width: 600px)" srcset="themes/xmas/room-tall.webp"') && sc.includes('src="themes/xmas/room-wide.webp"'), true, 'tall picture at ≤ 600 px');
+eq(sc.includes('Pack by Ann, CC-BY-4.0 · <a href="https://example.com/pack"'), true, 'credits with the source link');
+eq(R.sceneHtml({ T: T2, esc, id: 'x', base: 'b/', slots: { wide: { credits: [{ title: 't', author: 'a', licence: 'l', source: 'javascript:x' }] } }, books: [] }).includes('<a '), false, 'only https source links');
+const scT = R.sceneHtml({ T: T2, esc, id: 'xmas', base: 'b/', slots: { wide: { toys: [{ x: 20, y: 68, w: 6, h: 15 }], mantel: [{ x: 31, y: 37, w: 3, h: 8 }] }, tall: { toys: [{ x: 39, y: 73, w: 18, h: 17 }] } },
+  books: [{ id: 'a', title: 'A' }, { id: 'n', title: 'Nut', toy: 'library/n/toy.png?1', at: 2 }, { id: 'm', title: 'Mouse', toy: 'library/m/toy.webp?2' }, { id: 'z', title: 'Z', toy: 'z.png' }] });
+eq((scT.match(/sc-toy/g) || []).length, 2, 'toys: floor spots then mantel; more toys than spots → the rest wait');
+eq(/class="sc-p sc-toy" style="--x:20%;[^"]*--tx:39%;[^"]*" data-act="rd-open" data-k="n" data-at="2" aria-label="Nut"><img src="library\/n\/toy.png\?1"/.test(scT), true, 'first toy on the floor, opens its book');
+eq(/class="sc-p sc-toy sc-ow" style="--x:31%;[^"]*" data-act="rd-open" data-k="m"/.test(scT), true, 'second on the mantel (wide only here)');
+eq(R.homeHtml({ T, esc, books: [], scene: '<section class="sc"></section>', keep: null, uiName: 'English' }).indexOf('class="sc"') > 0, true, 'home carries the scene');
 console.log(`read.test: ${n} passed`);

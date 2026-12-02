@@ -1,6 +1,7 @@
 // Read: the reader's home and the reading room (Owner 2026-12-02, audit v5: kids and grandparents read first).
 // Pure functions only: app.js owns state, storage, routing and measuring. Everything here is HTML from plain data.
-//   home   "Hi, <name>!", Keep reading (one big Read button), My books as big covers; editors get a ⋯ menu per book
+//   home   "Hi, <name>!", Keep reading (one big Read button), My books as big covers; a ⋯ menu per book (Download PDF; editors also Add/Open)
+//   scene  a holiday room above Keep reading while a theme is on (themes/themes.json): the first books on its shelf, moving parts
 //   reader one page at a time: picture + words in the story languages, two big round page-turn buttons (swipe too),
 //          story languages as buttons, "Aa" text size inside the reader only, a cover page first and The End last
 // Text is sized in rem from html (which follows the device's own text size while Read is on screen, read.css).
@@ -15,7 +16,9 @@ const ICON = {
   shelf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M2 21h20"/><rect x="4" y="5" width="4" height="16"/><rect x="9" y="3" width="4" height="18"/><path d="M14.6 6.4l3.8-1 3.4 14.6-3.8 1z"/></svg>',
   person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/></svg>',
   more: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>',
+  dl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>',
   pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
+  toy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M2.5 9h19M12 9v11M12 9c-1.5-4-6-4.5-6-2s4 2 6 2c2 0 6 .5 6-2s-4.5-2-6 2"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   prev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
@@ -43,12 +46,58 @@ export function pickKeep(books, places, now = Date.now()) {
 }
 export const isNew = (b, places, now = Date.now()) => !places?.[b.id] && !!b.shared && now - Date.parse(b.shared) < NEW_DAYS * 864e5;
 
+/** The holiday theme on today: the first whose from–to dates (MM-DD, may run over New Year) cover the date, else null. */
+export function pickTheme(themes, date = new Date()) {
+  const md = (date.getMonth() + 1) * 100 + date.getDate();
+  const n = s => { const [, m, d] = /^(\d\d)-(\d\d)$/.exec(s) || []; return m ? +m * 100 + +d : 0; };
+  return (themes || []).find(t => {
+    const f = n(t.from), e = n(t.to);
+    return /^[a-z0-9-]+$/.test(t.id || '') && f > 0 && e > 0 && (f <= e ? md >= f && md <= e : md >= f || md <= e);
+  }) || null;
+}
+
+/** The holiday scene. d = { T, esc, id, base, slots: { wide, tall } (themes/<id>/slots.json), books: [{ id, title, cover, toy?, at }] }.
+ *  One room picture per screen shape (tall at ≤ 600 px); every part is placed in % of it with --x/--y/--w/--h (wide) and
+ *  --tx/--ty/--tw/--th (tall). A part only one shape has is hidden on the other. Books fill the shelf in the Library's order;
+ *  books with a toy (set by an admin) stand it on the floor spots, then the mantel; a toy opens its book like its cover. */
+export function sceneHtml(d) {
+  const { T, esc, base, slots } = d, W = slots.wide || {}, H = slots.tall || {};
+  const num = v => Number.isFinite(+v) ? +v : 0;
+  const v = (k, s) => s ? `--${k}x:${num(s.x)}%;--${k}y:${num(s.y)}%;--${k}w:${num(s.w)}%;--${k}h:${num(s.h)}%;` : '';
+  const at = (cls, w, t, more = '') => `class="sc-p ${cls}${w ? '' : ' sc-ot'}${t ? '' : ' sc-ow'}" style="${v('', w)}${v('t', t)}${more}"`;
+  const pairs = (a = [], b = []) => Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [a[i], b[i]]);
+  const books = pairs(W.books, H.books).slice(0, d.books.length).map(([w, t], i) => {
+    const b = d.books[i];
+    return `<button ${at('sc-bk', w, t)} data-act="rd-open" data-k="${esc(b.id)}" data-at="${b.at ?? 0}" aria-label="${esc(b.title)}">${b.cover
+      ? `<img src="${esc(b.cover)}" alt="" loading="lazy">` : `<span class="sc-plain"><span>${esc(b.title)}</span></span>`}</button>`;
+  }).join('');
+  const withToy = d.books.filter(b => b.toy);
+  const toys = pairs([...(W.toys || []), ...(W.mantel || [])], [...(H.toys || []), ...(H.mantel || [])]).slice(0, withToy.length).map(([w, t], i) => {
+    const b = withToy[i];
+    return `<button ${at('sc-toy', w, t)} data-act="rd-open" data-k="${esc(b.id)}" data-at="${b.at ?? 0}" aria-label="${esc(b.title)}"><img src="${esc(b.toy)}" alt="" loading="lazy"></button>`;
+  }).join('');
+  const lights = pairs(W.twinkles, H.twinkles).map(([w, t], i) => `<i ${at('sc-tw', w, t, `--d:${((i * 0.37) % 2.2).toFixed(2)}s`)}></i>`).join('');
+  const tr = (s, k) => s ? `--${k}y:${num(s.y) - num(s.h)}%;--${k}h:${num(s.h)}%;` : '';
+  const credits = (W.credits || H.credits || []).map(c => `<li>${esc(T('scCredit', { title: c.title, author: c.author, licence: c.licence }))}${
+    /^https:\/\//.test(c.source || '') ? ` · <a href="${esc(c.source)}" target="_blank" rel="noopener">${esc(new URL(c.source).host)}</a>` : ''}</li>`).join('');
+  return `<section class="sc" data-theme="${esc(d.id)}" aria-label="${esc(T('scShelf'))}">
+    <picture><source media="(max-width: 600px)" srcset="${esc(base)}room-tall.webp" width="${num(H.size?.[0])}" height="${num(H.size?.[1])}">
+      <img class="sc-room" src="${esc(base)}room-wide.webp" alt="" width="${num(W.size?.[0])}" height="${num(W.size?.[1])}"></picture>
+    ${W.fire || H.fire ? `<i ${at('sc-fire', W.fire, H.fire)}></i>` : ''}
+    ${W.window || H.window ? `<i ${at('sc-snow', W.window, H.window)}></i>` : ''}
+    ${lights}
+    ${W.train || H.train ? `<img class="sc-train${W.train ? '' : ' sc-ot'}${H.train ? '' : ' sc-ow'}" src="${esc(base)}train.webp" alt="" style="${tr(W.train, '')}${tr(H.train, 't')}">` : ''}
+    ${books}${toys}
+    ${credits ? `<details class="sc-info"><summary aria-label="${esc(T('scInfo'))}" title="${esc(T('scInfo'))}">i</summary><ul>${credits}</ul></details>` : ''}
+  </section>`;
+}
+
 const cover = (esc, src, title) => src
   ? `<span class="rd-cv"><img src="${esc(src)}" alt="" loading="lazy"></span>`
   : `<span class="rd-cv plain"><span>${esc(title)}</span></span>`;
 
 /** The reader's home. d = { T, esc, name, books: [{ id, title, cover, langs, isNew, menu? }], keep: { id, title, cover, at, m, kind } | null,
- *  workshop: bool, menuFor: id | null, uiName, sample: text | '' }. menu = [{ act, label, sub?, disabled? }] (editors only). */
+ *  workshop: bool, menuFor: id | null, uiName, sample: text | '', scene: html | '' (sceneHtml) }. menu = [{ act, label, sub?, disabled?, icon?: 'dl' }] (Download PDF for everyone; editors also get the workshop item). */
 export function homeHtml(d) {
   const { T, esc } = d;
   const hi = d.name ? T('rdHi', { name: d.name }) : T('rdHiAnon');
@@ -68,7 +117,7 @@ export function homeHtml(d) {
         ${cover(esc, b.cover, b.title)}<span class="rd-t">${esc(b.title)}</span><span class="rd-l">${esc(b.langs.join(' · '))}</span></button>
       ${b.menu ? `<button class="rd-round rd-more" data-act="rd-menu" data-k="${esc(b.id)}" aria-label="${esc(T('rdMore', { title: b.title }))}" aria-haspopup="menu" aria-expanded="${d.menuFor === b.id}">${ICON.more}</button>` : ''}
       ${b.menu && d.menuFor === b.id ? `<div class="rd-menu" role="menu" aria-label="${esc(b.title)}"><div class="rd-menu-t">${esc(b.title)}</div>
-        ${b.menu.map(m => `<button role="menuitem" data-act="${esc(m.act)}" data-k="${esc(b.id)}" ${m.disabled ? 'disabled' : ''}>${ICON.pen}<span>${esc(m.label)}${m.sub ? `<small>${esc(m.sub)}</small>` : ''}</span></button>`).join('')}
+        ${b.menu.map(m => `<button role="menuitem" data-act="${esc(m.act)}" data-k="${esc(b.id)}" ${m.disabled ? 'disabled' : ''}>${ICON[m.icon] || ICON.pen}<span>${esc(m.label)}${m.sub ? `<small>${esc(m.sub)}</small>` : ''}</span></button>`).join('')}
       </div>` : ''}
     </li>`;
   return `<div class="rd-home">
@@ -78,6 +127,7 @@ export function homeHtml(d) {
       ${d.workshop ? `<button class="rd-round" data-act="go" data-k="shelf" aria-label="${esc(T('myShelf'))}" title="${esc(T('myShelf'))}">${ICON.shelf}</button>` : ''}
       <button class="rd-round" data-act="lang-open" aria-haspopup="dialog" aria-label="${esc(T('dispLang'))}: ${esc(d.uiName)}" title="${esc(d.uiName)}">${ICON.globe}</button>
     </header>
+    ${d.scene || ''}
     ${keep}
     <h2 class="rd-shelf-h">${esc(T('rdMyBooks'))}</h2>
     ${d.books.length ? `<ul class="rd-shelf">${d.books.map(book).join('')}</ul>` : `<p class="rd-empty">${esc(T('rdNone'))}</p>`}
@@ -125,10 +175,10 @@ export function readerHtml(d) {
       <button class="rd-round" data-act="go" data-k="library" aria-label="${esc(T('rdBack'))}">${ICON.close}</button>
       <div class="rd-title" lang="${esc(d.shown[0])}">${esc(d.title)}</div>
       <button class="rd-round rd-aa" data-act="rd-aa" aria-label="${esc(T('rdSize'))}" aria-expanded="${!!d.sizeOpen}"><span aria-hidden="true">A<small>a</small></span></button>
-      ${size}${hint}
+      ${size}${d.langs.length > 1 ? '' : hint}
     </header>
     ${d.langs.length > 1 ? `<div class="rd-langs" role="group" aria-label="${esc(T('rdLangs'))}">${d.langs.map(l =>
-      `<button class="rd-chip" lang="${esc(l.code)}" data-act="rd-lang" data-k="${esc(l.code)}" aria-pressed="${d.shown.includes(l.code)}">${esc(l.label)}</button>`).join('')}</div>` : ''}
+      `<button class="rd-chip" lang="${esc(l.code)}" data-act="rd-lang" data-k="${esc(l.code)}" aria-pressed="${d.shown.includes(l.code)}">${esc(l.label)}</button>`).join('')}${hint}</div>` : ''}
     ${body}
     <nav class="rd-bottom" aria-label="${esc(T('rdTurn'))}">
       <button class="rd-turn" data-act="rd-go" data-k="${at - 1}" ${at <= 0 ? 'disabled' : ''} aria-label="${esc(T('rdPrev'))}">${ICON.prev}</button>

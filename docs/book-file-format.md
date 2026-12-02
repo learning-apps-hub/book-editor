@@ -209,11 +209,11 @@ library.json
 ```
 
 `bytes` is the total size of the book's folder, so the app can say how much room adding
-it to My shelf takes.
+it to My workshop takes.
 
 On the Cloudflare site the Library is private (R2, `functions/library/`): each person gets only the books an
 admin opened to them, and each entry carries `can`: `"read"` (read in the Library only) or `"edit"` (also add to
-My shelf and send back). An entry without `can` (the sample, older Libraries) means `"edit"`.
+My workshop and send back). An entry without `can` (the sample, older Libraries) means `"edit"`.
 Where the admin set up this person (Settings → People → Set up, since 2026-12-02), an entry may also carry
 `story` (the story languages to show first, a list of codes the book has) and `layout` (`"a5"` or `"tv"`). Both are
 optional and only this person's own; a reader app that does not know them ignores them (`formatVersion` stays 1).
@@ -224,6 +224,12 @@ Anywhere else (the made-up sample on a local copy, or when sending fails) the ch
 
 A book entry may also carry `languageNames`, copied from its `book.json`, so Library cards
 name typed-in languages too.
+
+Since v0.12.0 an entry may carry `toy` (`"<id>/toy.png?<stamp>"` or `.webp`): a picture with a clear background that
+an admin set for the book (⋯ → Put a toy in the room). While a holiday scene is on, the reader's home stands it in the
+room and tapping it opens the book. It is kept at `books/<id>/toy.<ext>` in R2, outside the book's versions, so a new
+upload of the book keeps it; only people who may see the book get it. Optional; `formatVersion` stays 1. The book
+file (§1) and the changes file (§2) do not change.
 
 ## Versions
 

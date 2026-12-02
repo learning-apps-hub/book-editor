@@ -2,6 +2,8 @@
 //   GET                                          → { books: [...every book, with its access map] }
 //   POST { action: 'begin', id, bookVersion }    → { v }  a new upload slot for this book
 //   PUT  ?id=&v=&path=   (the file's bytes)      → { ok } one file of the upload (book.json, story.json, pictures/…)
+//   PUT  ?id=&toy=1      (a PNG or WebP ≤ 2 MB)  → { books }  the book's toy in the holiday scene (replaces the old one)
+//   POST { action: 'toy-remove', id }            → { books }
 //   POST { action: 'commit', id, v }             → { books }  checks the upload and puts it in the Library (keeps its access)
 //   POST { action: 'access', id, access }        → { books }  access = { email: 'read' | 'edit' } (people on the list only)
 //   DELETE { id }                                → { books }
@@ -9,7 +11,7 @@
 import { sameOrigin, readPeople, cleanEmail, HttpError, json, errorResponse } from '../../../server/access.js';
 import { requireAdmin } from '../../../server/session.js';
 import {
-  readIndex, writeIndex, listAll, deleteAll, picturePaths, bookPrefix, typeOf, ID_RE, V_RE, PATH_RE, MAX_BOOKS, MAX_FILE,
+  readIndex, writeIndex, listAll, deleteAll, picturePaths, bookPrefix, typeOf, toyKey, toyKind, ID_RE, V_RE, PATH_RE, TOY_RE, MAX_BOOKS, MAX_FILE, MAX_TOY,
 } from '../../../server/library.js';
 
 async function body(request) {
@@ -37,6 +39,7 @@ export async function onRequestPut({ request, env }) {
     sameOrigin(request);
     await requireAdmin(request, env);
     const q = new URL(request.url).searchParams, id = cleanId(q.get('id')), v = String(q.get('v') || ''), path = String(q.get('path') || '');
+    if (q.get('toy')) return json({ books: await putToy(env, id, request) });
     if (!V_RE.test(v)) throw new HttpError(400, 'bad-upload');
     if (!PATH_RE.test(path)) throw new HttpError(400, 'bad-path');
     if (Number(request.headers.get('content-length') || 0) > MAX_FILE) throw new HttpError(413, 'too-big');
@@ -46,6 +49,20 @@ export async function onRequestPut({ request, env }) {
     await env.LIBRARY.put(bookPrefix(id, v) + path, data, { httpMetadata: { contentType: typeOf(path) } });
     return json({ ok: true });
   } catch (e) { return errorResponse(e); }
+}
+
+async function putToy(env, id, request) {
+  if (Number(request.headers.get('content-length') || 0) > MAX_TOY) throw new HttpError(413, 'too-big');
+  const data = await request.arrayBuffer(), kind = toyKind(data);
+  if (data.byteLength > MAX_TOY) throw new HttpError(413, 'too-big');
+  if (!kind) throw new HttpError(400, 'bad-picture');
+  const { books, etag } = await readIndex(env);
+  if (!books.some(x => x.id === id)) throw new HttpError(404, 'not-found');
+  await env.LIBRARY.put(toyKey(id, kind), data, { httpMetadata: { contentType: typeOf('toy.' + kind) } });
+  await env.LIBRARY.delete(toyKey(id, kind === 'png' ? 'webp' : 'png'));
+  const next = books.map(x => x.id === id ? { ...x, toy: `${id}/toy.${kind}?${stamp()}` } : x);   // ?stamp: a new toy is never a cached old one
+  await writeIndex(env, next, etag);
+  return next.map(({ v, ...x }) => x);
 }
 
 async function commit(env, me, id, v) {
@@ -72,11 +89,11 @@ async function commit(env, me, id, v) {
     titles: strMap(book.titles, 200), languages, languageNames: strMap(book.languageNames, 60),
     ...(typeof front === 'string' && have.has(front) ? { cover: `${id}/${front}` } : {}),
     shared: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), bytes, scenes: story.length,
-    access: old?.access || {}, by: me.email,
+    access: old?.access || {}, ...(old?.toy ? { toy: old.toy } : {}), by: me.email,
   };
   await writeIndex(env, old ? books.map(b => b.id === id ? entry : b) : [...books, entry], etag);
   // The new copy is live: drop the old one and any upload that was never finished.
-  const stale = (await listAll(env, `books/${id}/`)).map(o => o.key).filter(k => !k.startsWith(pre));
+  const stale = (await listAll(env, `books/${id}/`)).map(o => o.key).filter(k => !k.startsWith(pre) && !TOY_RE.test(k.slice(`books/${id}/`.length)));
   await deleteAll(env, stale);
   return entry;
 }
@@ -107,6 +124,14 @@ export async function onRequestPost({ request, env }) {
       const { books, etag } = await readIndex(env);
       if (!books.some(x => x.id === id)) throw new HttpError(404, 'not-found');
       const next = books.map(x => x.id === id ? { ...x, access } : x);
+      await writeIndex(env, next, etag);
+      return json({ books: next.map(({ v, ...x }) => x) });
+    }
+    if (b.action === 'toy-remove') {
+      const { books, etag } = await readIndex(env);
+      if (!books.some(x => x.id === id)) throw new HttpError(404, 'not-found');
+      await env.LIBRARY.delete([toyKey(id, 'png'), toyKey(id, 'webp')]);
+      const next = books.map(({ toy, ...x }) => x.id === id ? x : { ...x, ...(toy ? { toy } : {}) });
       await writeIndex(env, next, etag);
       return json({ books: next.map(({ v, ...x }) => x) });
     }

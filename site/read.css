@@ -65,6 +65,7 @@ html.rdmode body {
 .rd-more svg { width: 1.3rem; height: 1.3rem; }
 .rd-menu { position: absolute; top: 3.4rem; right: .4rem; z-index: 3; background: var(--rd-card); border-radius: 1.2rem; padding: .4rem;
   width: max-content; max-width: min(18rem, calc(100vw - 2rem)); box-shadow: 0 12px 34px rgb(0 0 0 / .18); }
+@media (min-width: 601px) { .rd-menu.rd-menu-l { left: .4rem; right: auto; } }
 .rd-menu-t { display: none; margin: .2rem .8rem .6rem; font-family: var(--serif); font-weight: 600; font-size: 1.15rem; }
 .rd-menu button { display: flex; gap: .7rem; align-items: center; width: 100%; min-height: 3.2rem; padding: .5rem .8rem;
   border: 0; background: none; border-radius: .8rem; text-align: left; font-weight: 800; font-size: 1rem; }
@@ -74,6 +75,63 @@ html.rdmode body {
 .rd-menu svg { width: 1.4rem; height: 1.4rem; flex: none; color: var(--green); }
 .rd-empty, .rd-sample { color: var(--muted); font-weight: 700; }
 .rd-sample { margin-top: 2rem; font-size: .9rem; }
+
+/* ---------- Holiday scene (read.js sceneHtml; themes/themes.json). Colours come from themes/<id>/theme.css. ----------
+   The room is one picture per screen shape (tall at ≤ 600 px); parts sit in % of it, sizes in cqw of the scene.
+   Moving parts are CSS only and never move a control; all off under prefers-reduced-motion (train hidden). */
+.sc { --sc-glow: #FFB347; --sc-light: #FFE9A8; --sc-snow: #fff;
+  position: relative; container-type: inline-size; margin: 1.2rem 0 0; aspect-ratio: 2 / 1; overflow: hidden;
+  border-radius: 2rem; background: #E9D9BE; box-shadow: 0 10px 30px rgb(80 60 20 / .14); }
+.sc picture, .sc-room { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.sc-room { object-fit: cover; }
+.sc-p { position: absolute; left: var(--x); top: var(--y); width: var(--w); height: var(--h); }
+.sc-ot { display: none; }
+.sc-bk { padding: 0; border: 0; background: none; border-radius: .25cqw .6cqw .6cqw .25cqw; overflow: hidden; z-index: 2;
+  box-shadow: inset .35cqw 0 0 rgb(0 0 0 / .14), 0 .3cqw .8cqw rgb(40 20 0 / .35); transition: transform .2s; }
+.sc-bk:hover { transform: translateY(-.4cqw) rotate(-1.5deg); }
+.sc-bk img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sc-toy { padding: 0; border: 0; background: none; z-index: 2; min-width: 44px; min-height: 44px; transition: transform .2s; }
+.sc-toy img { width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; display: block; filter: drop-shadow(0 .4cqw .5cqw rgb(40 20 0 / .35)); }
+.sc-toy:hover { transform: translateY(-.4cqw) scale(1.04); }
+.sc-plain { --c: var(--green); display: grid; place-items: center; width: 100%; height: 100%; padding: .3cqw;
+  background: linear-gradient(160deg, var(--c) 0%, color-mix(in srgb, var(--c) 70%, #000) 100%); }
+.sc-plain span { color: #fff; font-family: var(--serif); font-weight: 700; font-size: 1.05cqw; line-height: 1.15; text-align: center;
+  overflow-wrap: break-word; hyphens: auto; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.sc-fire { border-radius: 50%; mix-blend-mode: screen; pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--sc-glow) 75%, transparent), transparent);
+  animation: sc-fire 1.7s ease-in-out infinite alternate; }
+@keyframes sc-fire { from { opacity: .45; transform: scale(.94); } to { opacity: .9; transform: scale(1.06); } }
+.sc-tw { width: .7cqw; height: .7cqw; margin: -.35cqw 0 0 -.35cqw; border-radius: 50%; pointer-events: none; background: var(--sc-light);
+  box-shadow: 0 0 .9cqw .3cqw var(--sc-light); animation: sc-tw 2.2s ease-in-out var(--d, 0s) infinite alternate; }
+@keyframes sc-tw { from { opacity: .15; } to { opacity: 1; } }
+.sc-snow { overflow: hidden; pointer-events: none; animation: sc-snow 9s linear infinite;
+  background-image: radial-gradient(circle, var(--sc-snow) 0 .18cqw, transparent .22cqw), radial-gradient(circle, var(--sc-snow) 0 .12cqw, transparent .16cqw);
+  background-size: 3.1cqw 3.3cqw, 2.3cqw 2.1cqw; background-position: 0 0, 1.1cqw .9cqw; opacity: .85; }
+@keyframes sc-snow { to { background-position: .8cqw 13.2cqw, 2.3cqw 9.3cqw; } }
+.sc-train { position: absolute; left: 100%; top: var(--y); height: var(--h); width: auto; z-index: 1; pointer-events: none;
+  animation: sc-train 26s linear infinite; }
+@keyframes sc-train { 0% { transform: translateX(0); } 45%, 100% { transform: translateX(calc(-100cqw - 100%)); } }
+.sc-info { position: absolute; top: 2cqw; right: 2cqw; z-index: 4; }
+.sc-info summary { list-style: none; width: 2.75rem; height: 2.75rem; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+  background: rgb(255 253 248 / .88); color: var(--green-d); font: italic 900 1.2rem/1 var(--serif); box-shadow: 0 2px 8px rgb(0 0 0 / .12); }
+.sc-info summary::-webkit-details-marker { display: none; }
+.sc-info ul { position: absolute; top: 3.2rem; right: 0; width: max-content; max-width: min(22rem, 80cqw); margin: 0; padding: .7rem 1rem;
+  list-style: none; background: var(--rd-card); border-radius: 1rem; box-shadow: 0 12px 34px rgb(0 0 0 / .18); font-size: .9rem; font-weight: 700; }
+.sc-info a { color: var(--green-d); }
+@media (max-width: 600px) {
+  .sc { aspect-ratio: 1170 / 1462; margin: 1rem -1rem 0; border-radius: 0; }
+  .sc-p { left: var(--tx); top: var(--ty); width: var(--tw); height: var(--th); }
+  .sc-ow { display: none; }
+  .sc-ot { display: block; }
+  .sc-train { top: var(--ty); height: var(--th); }
+  .sc-bk { border-radius: .7cqw 1.6cqw 1.6cqw .7cqw; }
+  .sc-plain span { font-size: 2.9cqw; }
+  .sc-tw { width: 1.6cqw; height: 1.6cqw; margin: -.8cqw 0 0 -.8cqw; box-shadow: 0 0 2cqw .6cqw var(--sc-light); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc-fire, .sc-tw, .sc-snow, .sc-bk, .sc-toy { animation: none; transition: none; }
+  .sc-train { display: none; }
+}
 
 /* ---------- Reading room ---------- */
 .rd-reader { position: fixed; inset: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
@@ -93,7 +151,8 @@ html.rdmode body {
 .rd-hint { left: 1rem; max-width: 26rem; margin-left: auto; padding: .9rem 1rem; border: 3px solid var(--rd-amber); }
 .rd-hint p { margin: 0 0 .6rem; font-weight: 800; font-size: 1.05rem; }
 .rd-hint .rd-row { display: flex; gap: .5rem; flex-wrap: wrap; }
-.rd-langs { display: flex; gap: .4rem; flex-wrap: wrap; padding: 0 1rem .5rem; font-size: 1rem; }
+.rd-langs { display: flex; gap: .4rem; flex-wrap: wrap; padding: 0 1rem .5rem; font-size: 1rem; position: relative; }
+/* The long-page offer opens under the language buttons, never over them (real-book test, 2 Dec). */
 .rd-chip { min-height: 2.75rem; min-width: 2.75rem; padding: 0 1rem; border-radius: 2rem; border: 2px solid var(--rd-line);
   background: var(--rd-card); font-weight: 900; font-size: .95rem; }
 .rd-chip[aria-pressed="true"], .rd-chip.on { background: var(--green); border-color: var(--green); color: #fff !important; }

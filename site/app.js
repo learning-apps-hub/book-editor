@@ -41,7 +41,8 @@ const S = {
   places: (() => { try { return JSON.parse(store.get('be.places')) || {}; } catch { return {}; } })(),   // id -> { at, m, t }
   shown: (() => { try { return JSON.parse(store.get('be.shown')) || {}; } catch { return {}; } })(),     // id -> [story languages]
   rsize: (() => { const n = parseInt(store.get('be.rsize'), 10); return n >= 0 && n < Read.SIZES.length ? n : Read.SIZE_DEFAULT; })(),
-  rdMenu: null, rdSizeOpen: false, rdHintOff: {},
+  rdMenu: null, rdSizeOpen: false, rdHintOff: {}, libPdf: null,     // libPdf: id of the Library book whose PDF is being made
+  theme: null, toyBusy: null,                                  // { id, base, slots } while a holiday scene is on (loadTheme); toyBusy: book id
   route: { view: 'library' },
   shelf: null, folders: [], shelfError: null, covers: {},      // shelf: book records from this device
   adding: null,                                                // { id, n, m } while a book is copied in
@@ -150,6 +151,7 @@ async function addBook(id) {
     S.adding = null;
     await loadShelf();
     toast(T('added'));
+    go(bookHash(id));   // "Open in my workshop": the book opens there once it is copied
   } catch (e) {
     S.adding = null; render();
     toast(T(e?.name === 'QuotaExceededError' ? 'full' : e?.name === 'TooNew' ? 'tooNew' : 'addFail'));
@@ -272,15 +274,45 @@ function readHome() {
   const view = b => {
     const title = titleOf(b.titles, b.languages, S.ui), p = S.places[b.id];
     const langs = Read.shownLangs(b.languages, { device: S.shown[b.id], preset: b.story, ui: S.ui }).map(l => langName(l, b.languageNames));
-    const menu = readOnlyBook(b.id) ? null : [onShelf(b.id) ? { act: 'open-mine', label: T('onShelfOpen') }
-      : { act: 'add', label: S.adding?.id === b.id ? addingLabel() : T('addShelf'), sub: T('addSub'), disabled: !!S.adding }];
-    return { id: b.id, title, cover: b.cover && S.libBase + b.cover, langs, isNew: Read.isNew(b, S.places), menu,
+    // Download PDF for everyone (Owner 2 Dec 2026, audit v5 Q4: "Please separate these functions."); editing stays for editors.
+    const menu = [{ act: 'lib-pdf', icon: 'dl', label: S.libPdf === b.id ? T('making') : T('dlPdf'), sub: T('dlPdfSub'), disabled: !!S.libPdf },
+      ...(readOnlyBook(b.id) ? [] : [onShelf(b.id) ? { act: 'open-mine', label: T('onShelfOpen') }
+        : { act: 'add', label: S.adding?.id === b.id ? addingLabel() : T('addShelf'), sub: T('addSub'), disabled: !!S.adding }]),
+      // The book's toy in the holiday scene: admins only, on the real Library (v0.12.0 B5, Owner 2 Dec: "a Nutcracker toy … in the background")
+      ...(S.acct?.role === 'admin' && !S.sample ? [{ act: 'toy-set', icon: 'toy', label: T(b.toy ? 'toyChange' : 'toySet'), sub: T('toySub'), disabled: !!S.toyBusy },
+        ...(b.toy ? [{ act: 'toy-remove', icon: 'close', label: T('toyRemove'), disabled: !!S.toyBusy }] : [])] : [])];
+    return { id: b.id, title, cover: b.cover && S.libBase + b.cover, toy: b.toy && S.libBase + b.toy, langs, isNew: Read.isNew(b, S.places), menu,
       at: p && p.at >= 1 && p.at <= p.m ? p.at : 0 };
   };
   const books = lib.map(view);
   const k = Read.pickKeep(lib, S.places), kb = k && books.find(b => b.id === k.id);
-  return Read.homeHtml({ T, esc, name: S.acct && S.acct !== 'none' ? S.acct.name : '', books, menuFor: S.rdMenu,
+  const scene = S.theme ? Read.sceneHtml({ T, esc, ...S.theme, books }) : '';
+  return Read.homeHtml({ T, esc, name: S.acct && S.acct !== 'none' ? S.acct.name : '', books, menuFor: S.rdMenu, scene,
     keep: kb ? { ...k, title: kb.title, cover: kb.cover } : null, workshop: canWorkshop(), uiName: UI[S.ui].name, sample: S.sample ? T('sample') : '' });
+}
+// A Library book's toy in the holiday scene (admins): a PNG or WebP with a clear background, ≤ 2 MB; file null = take it away.
+async function setToy(id, file) {
+  if (file && (!/^image\/(png|webp)$/.test(file.type) || file.size > 2 * 1024 * 1024)) return toast(T('toyBad'));
+  S.toyBusy = id; render();
+  try {
+    if (file) {
+      const r = await fetch(`api/admin/books?${new URLSearchParams({ id, toy: '1' })}`, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': file.type }, body: file });
+      if (!r.ok) throw Object.assign(new Error(), { bad: r.status === 400 || r.status === 413 });
+    } else await api('POST', 'api/admin/books', { action: 'toy-remove', id });
+    S.toyBusy = null; S.rdMenu = null; toast(T(file ? 'toySaved' : 'toyGone'));
+    await loadLibrary();
+  } catch (e) { S.toyBusy = null; render(); toast(T(e.bad ? 'toyBad' : 'saveFail')); }
+}
+// The holiday scene (themes/themes.json, Owner 2 Dec 2026): the first theme whose dates cover today; none or any failure → the plain home.
+async function loadTheme() {
+  try {
+    const t = Read.pickTheme((await getJson('themes/themes.json')).themes);
+    if (!t) return;
+    const base = `themes/${t.id}/`, slots = await getJson(base + 'slots.json');
+    document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: base + 'theme.css' }));
+    S.theme = { id: t.id, base, slots };
+    if (S.route.view === 'library') render();
+  } catch { /* no scene */ }
 }
 function savePlace(id, at, m) {
   const p = S.places[id];
@@ -843,9 +875,13 @@ async function exportPdf(rec) {
   if (S.exporting) return;
   const target = layoutTarget(rec), data = layoutData(rec);
   S.exporting = true; render();
+  try { await makeAndSavePdf(rec.book, data, pdfName(rec, target)); }
+  finally { S.exporting = false; render(); }
+}
+// Make the PDF and save it (or ask, on iOS Safari); errors become a toast. Shared by My workshop and the Library.
+async function makeAndSavePdf(book, data, name) {
   try {
-    const out = await Pdf.makePdf(data, { title: titleOf(rec.book.titles, rec.book.languages, S.ui) });
-    const name = pdfName(rec, target);
+    const out = await Pdf.makePdf(data, { title: titleOf(book.titles, book.languages, S.ui) });
     const blob = new Blob([out.bytes], { type: 'application/pdf' });
     window.bePdf = { name, pages: out.pages, ms: out.ms, steps: out.steps, size: out.bytes.length };   // read by the QA scripts
     const r = await savePdf(name, blob);
@@ -853,13 +889,31 @@ async function exportPdf(rec) {
     else if (r === 'ask') S.pdfReady = { name, blob, pages: out.pages };
   } catch (e) {
     const sc = e?.code === 'fontMissing' && e.detail;
-    const language = sc && rec.book.languages.filter(l => Layout.scriptFor(l) === sc).map(l => langName(l, rec.book.languageNames)).join(', ');
+    const language = sc && book.languages.filter(l => Layout.scriptFor(l) === sc).map(l => langName(l, book.languageNames)).join(', ');
     window.bePdf = { error: e?.code || String(e) };
     console.warn('PDF export failed', e);
     toast(sc ? T('pdfFont', { language: language || sc }) : T('pdfFail'));
-  } finally {
-    S.exporting = false; render();
   }
+}
+// Download PDF from the Library: the book as shared, in the creator's preset for this person (layout + story languages,
+// else A5 in the menu language); nothing to choose. Pictures come straight from the Library folder.
+async function libPdf(id) {
+  const entry = libEntry(id);
+  if (!entry || S.libPdf) return;
+  S.libPdf = id; render();
+  try {
+    await loadBook(id);
+    const B = S.books[id];
+    if (!B?.book) { toast(T('pdfFail')); return; }
+    const { book, story, dir } = B;
+    const target = Layout.TARGETS.some(([k]) => k === entry.layout) ? entry.layout : 'a5';
+    const settings = Layout.normaliseSettings(book, target, { languages: Read.shownLangs(book.languages, { preset: entry.story, ui: S.ui }) });
+    const urls = Object.fromEntries(Shelf.picturePaths(book).map(p => [p, dir + p]));
+    const languageMeta = Object.fromEntries(book.languages.map(l => [l, langName(l, book.languageNames)]));
+    const data = Layout.buildLayout({ book, story, settings, urls, languageMeta });
+    const name = `${titleOf(book.titles, book.languages, S.ui).replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'book'} - ${targetName(target)}.pdf`;
+    await makeAndSavePdf(book, data, name);
+  } finally { S.libPdf = null; render(); }
 }
 const layRow = (label, control) => `<div class="sl">${esc(label)}</div><div class="sc">${control}</div>`;
 function laySeg(options, current, aria) {
@@ -1270,6 +1324,10 @@ function render() {
   }
   if (r.view === 'book' && r.tab === 'layout') mountLayoutPreview();
   if (r.view === 'read') checkFit();
+  // The Library ⋯ menu: under a narrow cover in the first column the right-anchored menu would run past the left edge, so
+  // anchor it left. Done here, not in the click handler, so every re-render with the menu open keeps it (Larry, PR #13).
+  const menu = r.view === 'library' && S.rdMenu && app.querySelector('.rd-menu');
+  if (menu && menu.getBoundingClientRect().left < 8) menu.classList.add('rd-menu-l');
 }
 let toastTimer;
 function toast(m) {
@@ -1351,7 +1409,10 @@ document.addEventListener('click', e => {
   if (a === 'p-remove-yes') return removePerson(S.pRemove);
   if (a === 'rd-open') return go(`read/${encodeURIComponent(k)}/${+b.dataset.at || 0}`);
   if (a === 'rd-go') return go(`read/${encodeURIComponent(S.route.id)}/${Math.max(0, +k)}`, true);
-  if (a === 'rd-menu') { S.rdMenu = S.rdMenu === k ? null : k; render(); return document.querySelector('.rd-menu [role="menuitem"]')?.focus(); }
+  if (a === 'rd-menu') {
+    S.rdMenu = S.rdMenu === k ? null : k; render();
+    return document.querySelector('.rd-menu [role="menuitem"]')?.focus();
+  }
   if (a === 'rd-aa') { S.rdSizeOpen = !S.rdSizeOpen; return render(); }
   if (a === 'rd-size') { S.rsize = Math.min(Read.SIZES.length - 1, Math.max(0, S.rsize + (+k))); store.set('be.rsize', String(S.rsize)); return render(); }
   if (a === 'rd-hint-yes' || a === 'rd-hint-no') {
@@ -1367,6 +1428,13 @@ document.addEventListener('click', e => {
     S.shown[id] = next; store.set('be.shown', JSON.stringify(S.shown)); return render();
   }
   if (a === 'open-mine') return go(bookHash(k));
+  if (a === 'lib-pdf') { S.rdMenu = null; return libPdf(k); }
+  if (a === 'toy-set') {
+    const input = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/png,image/webp' });
+    input.addEventListener('change', () => input.files[0] && setToy(k, input.files[0]));
+    return input.click();
+  }
+  if (a === 'toy-remove') return setToy(k, null);
   if (a === 'add') return addBook(k);
   if (a === 'retry-lib') return loadLibrary().then(onRoute);
   if (a === 'retry-book') { delete S.books[S.route.id]; return loadBook(S.route.id); }
@@ -1659,3 +1727,4 @@ render();
 loadMe();
 loadShelf();
 loadLibrary().then(onRoute);
+loadTheme();

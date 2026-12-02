@@ -130,6 +130,26 @@ eq([f.status, f.body.id], [200, 'fox'], 'book.json served');
 eq((await lib('fox/../system/people.json', 'boss@example.com')).status, 404, 'no path escape');
 eq((await lib('fox/pictures/colour/02.jpg', 'boss@example.com')).status, 404, 'missing file → 404');
 
+// ---- A toy for the holiday scene (v0.12.0 B5): admins set it; whoever may see the book gets it ----
+const PNG = new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3]);
+const WEBP = new Uint8Array([...new TextEncoder().encode('RIFF'), 9, 0, 0, 0, ...new TextEncoder().encode('WEBPVP8L'), 1]);
+const putToy = (data, as = 'boss@example.com', id = 'fox') => call(BK.onRequestPut, req('PUT', `/api/admin/books?${new URLSearchParams({ id, toy: '1' })}`, { as, raw: data }));
+eq((await putToy(PNG, 'ed@example.com')).status, 403, 'toy: admins only');
+eq((await putToy(new TextEncoder().encode('<svg onload=x>'))).body.error, 'bad-picture', 'toy: only real PNG / WebP bytes');
+eq((await putToy(new Uint8Array(L.MAX_TOY + 1).fill(0x89))).status, 413, 'toy: 2 MB at most');
+eq((await putToy(PNG, 'boss@example.com', 'ghost')).status, 404, 'toy: unknown book');
+eq((await lib('fox/toy.png', 'rita@example.com')).status, 404, 'no toy yet → 404');
+r = await putToy(PNG);
+ok(r.status === 200 && /^fox\/toy\.png\?\d{14}$/.test(r.body.books[0].toy), 'toy saved, listed with a fresh ?stamp');
+ok(/^fox\/toy\.png\?/.test((await lib('library.json', 'rita@example.com')).body.books[0].toy), 'a reader of the book gets its toy in the list');
+f = await lib('fox/toy.png', 'rita@example.com');
+eq([f.status, f.res.headers.get('content-type')], [200, 'image/png'], 'toy served to a reader of the book');
+eq((await lib('fox/toy.png', 'nobody@example.com')).status, 404, 'not to anyone else');
+eq((await lib('fox/toy.svg', 'boss@example.com')).status, 404, 'toy: png / webp names only');
+r = await putToy(WEBP);
+ok(/^fox\/toy\.webp\?/.test(r.body.books[0].toy) && R2.has('books/fox/toy.webp') && !R2.has('books/fox/toy.png'), 'a WebP replaces the PNG');
+eq((await lib('fox/toy.png', 'rita@example.com')).status, 404, 'the old one is gone');
+
 // ---- Replacing the book keeps its access; old copies are cleared ----
 const v2 = (await call(BK.onRequestPost, req('POST', '/api/admin/books', { as: 'boss@example.com', body: { action: 'begin', id: 'fox', bookVersion: 3 } }))).body.v;
 const dead = (await call(BK.onRequestPost, req('POST', '/api/admin/books', { as: 'boss@example.com', body: { action: 'begin', id: 'fox', bookVersion: 3 } }))).body.v;
@@ -139,7 +159,13 @@ await put(v2, 'story.json', JSON.stringify(story));
 await put(v2, 'pictures/colour/01.png', new Uint8Array([4]));
 r = await call(BK.onRequestPost, req('POST', '/api/admin/books', { as: 'boss@example.com', body: { action: 'commit', id: 'fox', v: v2 } }));
 eq([r.body.books[0].bookVersion, r.body.books[0].round, r.body.books[0].cover, r.body.books[0].access['ed@example.com']], [3, undefined, undefined, 'edit'], 'replaced, access kept');
-ok(R2.keys().filter(k => k.startsWith('books/fox/')).every(k => k.startsWith(`books/fox/${v2}/`)), 'old copy and unfinished upload removed');
+ok(R2.keys().filter(k => k.startsWith('books/fox/') && k !== 'books/fox/toy.webp').every(k => k.startsWith(`books/fox/${v2}/`)), 'old copy and unfinished upload removed');
+ok(R2.has('books/fox/toy.webp') && /^fox\/toy\.webp\?/.test(r.body.books[0].toy), 'the toy stays with the new copy');
+r = await call(BK.onRequestPost, req('POST', '/api/admin/books', { as: 'ed@example.com', body: { action: 'toy-remove', id: 'fox' } }));
+eq(r.status, 403, 'toy-remove: admins only');
+r = await call(BK.onRequestPost, req('POST', '/api/admin/books', { as: 'boss@example.com', body: { action: 'toy-remove', id: 'fox' } }));
+ok(r.status === 200 && !('toy' in r.body.books[0]) && !R2.has('books/fox/toy.webp'), 'toy removed: from the list and the store');
+eq((await lib('fox/toy.webp', 'rita@example.com')).status, 404, 'removed toy → 404');
 eq((await lib('fox/pictures/colour/01.png', 'ed@example.com')).status, 200, 'new picture served');
 
 // ---- Presets: what the admin sets up for one person (Owner 2026-12-02, audit v5 Q1) ----
