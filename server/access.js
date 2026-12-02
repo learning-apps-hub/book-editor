@@ -153,7 +153,11 @@ async function cf(env, fetcher, method, path, body) {
   return d.result;
 }
 
+// The dev site has its own store and People list (ACCESS_SYNC=off, no CF_ACCESS_TOKEN): it must never write the live site's
+// Access policy or end anyone's live sessions. There, sign-in is the private link, passkey or passcode only.
+export const accessSyncOff = env => String(env.ACCESS_SYNC || '').toLowerCase() === 'off';
 export async function syncPolicy(env, people, fetcher = fetch) {
+  if (accessSyncOff(env)) return 0;
   if (!env.ACCESS_POLICY_ID) throw new HttpError(503, 'sync-not-configured');
   const emails = [...new Set([...adminEmails(env), ...people.map(p => p.email)])].sort();
   if (!emails.length) throw new HttpError(400, 'empty');          // never leave the policy empty
@@ -169,6 +173,7 @@ export async function syncPolicy(env, people, fetcher = fetch) {
 
 /** Ends a removed person's Access sessions straight away (otherwise they last up to the session length). */
 export async function revokeUser(env, email, fetcher = fetch) {
+  if (accessSyncOff(env)) return;
   await cf(env, fetcher, 'POST', '/access/organizations/revoke_user', { email });
 }
 

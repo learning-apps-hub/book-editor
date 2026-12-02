@@ -386,4 +386,8 @@ eq((await R2.get('system/requests.json').then(o => o.json())).requests.length, 1
 eq((await join({ name: 'Late', email: 'late@example.com' }, { ip: '7.7.7.70' })).body, { status: 'waiting' }, 'so a full queue makes room again');
 eq((await R2.get('system/requests.json').then(o => o.json())).requests.length, 16, 'old ones leave the store on the next write');
 
+// The dev site (ACCESS_SYNC=off): never touches the live Access policy or live sessions.
+{ const A = await import('../access.js'), boom = async () => { throw new Error('must not call Cloudflare'); }, devEnv = { ...env, ACCESS_SYNC: 'off', CF_ACCESS_TOKEN: undefined };
+  eq(await A.syncPolicy(devEnv, [{ email: 'x@example.com' }], boom), 0, 'dev: no Access sync');
+  eq(await A.revokeUser(devEnv, 'x@example.com', boom), undefined, 'dev: no session revoke'); }
 console.log(`sign-in + people API: ${pass} checks passed`);
