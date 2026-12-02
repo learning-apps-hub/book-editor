@@ -41,7 +41,7 @@ const S = {
   places: (() => { try { return JSON.parse(store.get('be.places')) || {}; } catch { return {}; } })(),   // id -> { at, m, t }
   shown: (() => { try { return JSON.parse(store.get('be.shown')) || {}; } catch { return {}; } })(),     // id -> [story languages]
   rsize: (() => { const n = parseInt(store.get('be.rsize'), 10); return n >= 0 && n < Read.SIZES.length ? n : Read.SIZE_DEFAULT; })(),
-  rdMenu: null, rdSizeOpen: false, rdHintOff: {},
+  rdMenu: null, rdSizeOpen: false, rdHintOff: {}, libPdf: null,     // libPdf: id of the Library book whose PDF is being made
   route: { view: 'library' },
   shelf: null, folders: [], shelfError: null, covers: {},      // shelf: book records from this device
   adding: null,                                                // { id, n, m } while a book is copied in
@@ -272,8 +272,10 @@ function readHome() {
   const view = b => {
     const title = titleOf(b.titles, b.languages, S.ui), p = S.places[b.id];
     const langs = Read.shownLangs(b.languages, { device: S.shown[b.id], preset: b.story, ui: S.ui }).map(l => langName(l, b.languageNames));
-    const menu = readOnlyBook(b.id) ? null : [onShelf(b.id) ? { act: 'open-mine', label: T('onShelfOpen') }
-      : { act: 'add', label: S.adding?.id === b.id ? addingLabel() : T('addShelf'), sub: T('addSub'), disabled: !!S.adding }];
+    // Download PDF for everyone (Owner 2 Dec 2026, audit v5 Q4: "Please separate these functions."); editing stays for editors.
+    const menu = [{ act: 'lib-pdf', icon: 'dl', label: S.libPdf === b.id ? T('making') : T('dlPdf'), sub: T('dlPdfSub'), disabled: !!S.libPdf },
+      ...(readOnlyBook(b.id) ? [] : [onShelf(b.id) ? { act: 'open-mine', label: T('onShelfOpen') }
+        : { act: 'add', label: S.adding?.id === b.id ? addingLabel() : T('addShelf'), sub: T('addSub'), disabled: !!S.adding }])];
     return { id: b.id, title, cover: b.cover && S.libBase + b.cover, langs, isNew: Read.isNew(b, S.places), menu,
       at: p && p.at >= 1 && p.at <= p.m ? p.at : 0 };
   };
@@ -843,9 +845,13 @@ async function exportPdf(rec) {
   if (S.exporting) return;
   const target = layoutTarget(rec), data = layoutData(rec);
   S.exporting = true; render();
+  try { await makeAndSavePdf(rec.book, data, pdfName(rec, target)); }
+  finally { S.exporting = false; render(); }
+}
+// Make the PDF and save it (or ask, on iOS Safari); errors become a toast. Shared by My shelf and the Library.
+async function makeAndSavePdf(book, data, name) {
   try {
-    const out = await Pdf.makePdf(data, { title: titleOf(rec.book.titles, rec.book.languages, S.ui) });
-    const name = pdfName(rec, target);
+    const out = await Pdf.makePdf(data, { title: titleOf(book.titles, book.languages, S.ui) });
     const blob = new Blob([out.bytes], { type: 'application/pdf' });
     window.bePdf = { name, pages: out.pages, ms: out.ms, steps: out.steps, size: out.bytes.length };   // read by the QA scripts
     const r = await savePdf(name, blob);
@@ -853,13 +859,31 @@ async function exportPdf(rec) {
     else if (r === 'ask') S.pdfReady = { name, blob, pages: out.pages };
   } catch (e) {
     const sc = e?.code === 'fontMissing' && e.detail;
-    const language = sc && rec.book.languages.filter(l => Layout.scriptFor(l) === sc).map(l => langName(l, rec.book.languageNames)).join(', ');
+    const language = sc && book.languages.filter(l => Layout.scriptFor(l) === sc).map(l => langName(l, book.languageNames)).join(', ');
     window.bePdf = { error: e?.code || String(e) };
     console.warn('PDF export failed', e);
     toast(sc ? T('pdfFont', { language: language || sc }) : T('pdfFail'));
-  } finally {
-    S.exporting = false; render();
   }
+}
+// Download PDF from the Library: the book as shared, in the creator's preset for this person (layout + story languages,
+// else A5 in the menu language); nothing to choose. Pictures come straight from the Library folder.
+async function libPdf(id) {
+  const entry = libEntry(id);
+  if (!entry || S.libPdf) return;
+  S.libPdf = id; render();
+  try {
+    await loadBook(id);
+    const B = S.books[id];
+    if (!B?.book) { toast(T('pdfFail')); return; }
+    const { book, story, dir } = B;
+    const target = Layout.TARGETS.some(([k]) => k === entry.layout) ? entry.layout : 'a5';
+    const settings = Layout.normaliseSettings(book, target, { languages: Read.shownLangs(book.languages, { preset: entry.story, ui: S.ui }) });
+    const urls = Object.fromEntries(Shelf.picturePaths(book).map(p => [p, dir + p]));
+    const languageMeta = Object.fromEntries(book.languages.map(l => [l, langName(l, book.languageNames)]));
+    const data = Layout.buildLayout({ book, story, settings, urls, languageMeta });
+    const name = `${titleOf(book.titles, book.languages, S.ui).replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'book'} - ${targetName(target)}.pdf`;
+    await makeAndSavePdf(book, data, name);
+  } finally { S.libPdf = null; render(); }
 }
 const layRow = (label, control) => `<div class="sl">${esc(label)}</div><div class="sc">${control}</div>`;
 function laySeg(options, current, aria) {
@@ -1367,6 +1391,7 @@ document.addEventListener('click', e => {
     S.shown[id] = next; store.set('be.shown', JSON.stringify(S.shown)); return render();
   }
   if (a === 'open-mine') return go(bookHash(k));
+  if (a === 'lib-pdf') { S.rdMenu = null; return libPdf(k); }
   if (a === 'add') return addBook(k);
   if (a === 'retry-lib') return loadLibrary().then(onRoute);
   if (a === 'retry-book') { delete S.books[S.route.id]; return loadBook(S.route.id); }

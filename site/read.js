@@ -1,6 +1,6 @@
 // Read: the reader's home and the reading room (Owner 2026-12-02, audit v5: kids and grandparents read first).
 // Pure functions only: app.js owns state, storage, routing and measuring. Everything here is HTML from plain data.
-//   home   "Hi, <name>!", Keep reading (one big Read button), My books as big covers; editors get a ⋯ menu per book
+//   home   "Hi, <name>!", Keep reading (one big Read button), My books as big covers; a ⋯ menu per book (Download PDF; editors also Add/Open)
 //   reader one page at a time: picture + words in the story languages, two big round page-turn buttons (swipe too),
 //          story languages as buttons, "Aa" text size inside the reader only, a cover page first and The End last
 // Text is sized in rem from html (which follows the device's own text size while Read is on screen, read.css).
@@ -15,6 +15,7 @@ const ICON = {
   shelf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M2 21h20"/><rect x="4" y="5" width="4" height="16"/><rect x="9" y="3" width="4" height="18"/><path d="M14.6 6.4l3.8-1 3.4 14.6-3.8 1z"/></svg>',
   person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/></svg>',
   more: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>',
+  dl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>',
   pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   prev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -48,7 +49,7 @@ const cover = (esc, src, title) => src
   : `<span class="rd-cv plain"><span>${esc(title)}</span></span>`;
 
 /** The reader's home. d = { T, esc, name, books: [{ id, title, cover, langs, isNew, menu? }], keep: { id, title, cover, at, m, kind } | null,
- *  workshop: bool, menuFor: id | null, uiName, sample: text | '' }. menu = [{ act, label, sub?, disabled? }] (editors only). */
+ *  workshop: bool, menuFor: id | null, uiName, sample: text | '' }. menu = [{ act, label, sub?, disabled?, icon?: 'dl' }] (Download PDF for everyone; editors also get the workshop item). */
 export function homeHtml(d) {
   const { T, esc } = d;
   const hi = d.name ? T('rdHi', { name: d.name }) : T('rdHiAnon');
@@ -68,7 +69,7 @@ export function homeHtml(d) {
         ${cover(esc, b.cover, b.title)}<span class="rd-t">${esc(b.title)}</span><span class="rd-l">${esc(b.langs.join(' · '))}</span></button>
       ${b.menu ? `<button class="rd-round rd-more" data-act="rd-menu" data-k="${esc(b.id)}" aria-label="${esc(T('rdMore', { title: b.title }))}" aria-haspopup="menu" aria-expanded="${d.menuFor === b.id}">${ICON.more}</button>` : ''}
       ${b.menu && d.menuFor === b.id ? `<div class="rd-menu" role="menu" aria-label="${esc(b.title)}"><div class="rd-menu-t">${esc(b.title)}</div>
-        ${b.menu.map(m => `<button role="menuitem" data-act="${esc(m.act)}" data-k="${esc(b.id)}" ${m.disabled ? 'disabled' : ''}>${ICON.pen}<span>${esc(m.label)}${m.sub ? `<small>${esc(m.sub)}</small>` : ''}</span></button>`).join('')}
+        ${b.menu.map(m => `<button role="menuitem" data-act="${esc(m.act)}" data-k="${esc(b.id)}" ${m.disabled ? 'disabled' : ''}>${ICON[m.icon] || ICON.pen}<span>${esc(m.label)}${m.sub ? `<small>${esc(m.sub)}</small>` : ''}</span></button>`).join('')}
       </div>` : ''}
     </li>`;
   return `<div class="rd-home">
