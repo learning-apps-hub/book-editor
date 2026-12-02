@@ -196,6 +196,16 @@ r = await call(IB.onRequestPost, req('POST', '/api/admin/inbox', { as: 'boss@exa
 eq(r.status, 200, 'done');
 ok(!R2.has(edItem.key) && R2.has('inbox-done/' + edItem.key.slice(6)), 'moved to inbox-done (kept)');
 eq((await call(IB.onRequestGet, req('GET', '/api/admin/inbox', { as: 'boss@example.com' }))).body.items.length, 1, 'one left');
+// Keep-time: a handled item leaves the store DONE_DAYS after it was marked done; waiting ones stay.
+const doneKey = 'inbox-done/' + edItem.key.slice(6);
+ok(/^\d{4}-\d\d-\d\dT/.test(R2.keys().includes(doneKey) && (await R2.list({ prefix: doneKey })).objects[0].customMetadata.doneAt), 'done item carries doneAt');
+eq(await IB.pruneDone(env), 0, 'fresh handled item kept');
+eq(await IB.pruneDone(env, Date.now() + (IB.DONE_DAYS - 1) * 864e5), 0, 'kept on day 89');
+await R2.put('inbox-done/fox/20200101000000-abc123.json', '{}', { customMetadata: { from: 'old@example.com' } });   // older item, no doneAt
+eq(await IB.pruneDone(env), 1, 'item without doneAt goes by its arrival time');
+eq(await IB.pruneDone(env, Date.now() + (IB.DONE_DAYS + 1) * 864e5), 1, 'deleted after 90 days');
+ok(!R2.has(doneKey), 'handled item gone from the store');
+eq((await call(IB.onRequestGet, req('GET', '/api/admin/inbox', { as: 'boss@example.com' }))).body.items.length, 1, 'waiting item untouched by the keep-time');
 
 // ---- Removing a person closes their books; removing a book ----
 r = await call(PPL.onRequestDelete, req('DELETE', '/api/admin/people', { as: 'boss@example.com', body: { email: 'rita@example.com' } }));

@@ -97,7 +97,7 @@ export const REQUEST_DAYS = 30;
 /** Waiting requests; ones older than REQUEST_DAYS drop out (and leave the store on the next write), so the queue can't stay full. */
 export async function readRequests(env) {
   const r = await readList(env, REQUESTS_KEY, 'requests'), cut = Date.now() - REQUEST_DAYS * 864e5;
-  return { ...r, requests: r.requests.filter(x => Date.parse(x.changedAt || x.at) > cut) };
+  return { ...r, requests: r.requests.filter(x => Date.parse(x.changedAt || x.at) > cut), stored: r.requests.length };
 }
 export async function writePeople(env, people, etag) {
   await writeList(env, PEOPLE_KEY, { format: 'book-editor-people', version: 1, people }, etag);

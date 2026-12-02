@@ -16,6 +16,14 @@ import { cleanPreset } from '../../../server/preset.js';
 const MAX_PEOPLE = 200;
 const view = async (env, people) => ({ people, requests: (await readRequests(env)).requests.map(({ from, ...q }) => q), fixed: adminEmails(env) });
 
+/** Keep-time (FOUNDATION §3): a join request older than REQUEST_DAYS leaves the store, not only the list, when the admin opens People. */
+async function dropExpiredRequests(env) {
+  try {
+    const rq = await readRequests(env);
+    if (rq.stored > rq.requests.length) await writeRequests(env, rq.requests, rq.etag);
+  } catch { /* a write raced: tried again on the next open */ }
+}
+
 async function body(request) {
   if (!(request.headers.get('content-type') || '').startsWith('application/json')) throw new HttpError(415, 'json-only');
   const text = await request.text();
@@ -27,6 +35,7 @@ export async function onRequestGet({ request, env }) {
   try {
     await requireAdmin(request, env);
     const { people } = await readPeople(env);
+    await dropExpiredRequests(env);
     return json(await view(env, people));
   } catch (e) { return errorResponse(e); }
 }
