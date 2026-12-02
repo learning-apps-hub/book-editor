@@ -150,6 +150,7 @@ async function addBook(id) {
     S.adding = null;
     await loadShelf();
     toast(T('added'));
+    go(bookHash(id));   // "Open in my workshop": the book opens there once it is copied
   } catch (e) {
     S.adding = null; render();
     toast(T(e?.name === 'QuotaExceededError' ? 'full' : e?.name === 'TooNew' ? 'tooNew' : 'addFail'));
@@ -848,7 +849,7 @@ async function exportPdf(rec) {
   try { await makeAndSavePdf(rec.book, data, pdfName(rec, target)); }
   finally { S.exporting = false; render(); }
 }
-// Make the PDF and save it (or ask, on iOS Safari); errors become a toast. Shared by My shelf and the Library.
+// Make the PDF and save it (or ask, on iOS Safari); errors become a toast. Shared by My workshop and the Library.
 async function makeAndSavePdf(book, data, name) {
   try {
     const out = await Pdf.makePdf(data, { title: titleOf(book.titles, book.languages, S.ui) });
