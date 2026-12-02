@@ -42,6 +42,7 @@ const S = {
   shown: (() => { try { return JSON.parse(store.get('be.shown')) || {}; } catch { return {}; } })(),     // id -> [story languages]
   rsize: (() => { const n = parseInt(store.get('be.rsize'), 10); return n >= 0 && n < Read.SIZES.length ? n : Read.SIZE_DEFAULT; })(),
   rdMenu: null, rdSizeOpen: false, rdHintOff: {}, libPdf: null,     // libPdf: id of the Library book whose PDF is being made
+  theme: null,                                                 // { id, base, slots } while a holiday scene is on (loadTheme)
   route: { view: 'library' },
   shelf: null, folders: [], shelfError: null, covers: {},      // shelf: book records from this device
   adding: null,                                                // { id, n, m } while a book is copied in
@@ -282,8 +283,20 @@ function readHome() {
   };
   const books = lib.map(view);
   const k = Read.pickKeep(lib, S.places), kb = k && books.find(b => b.id === k.id);
-  return Read.homeHtml({ T, esc, name: S.acct && S.acct !== 'none' ? S.acct.name : '', books, menuFor: S.rdMenu,
+  const scene = S.theme ? Read.sceneHtml({ T, esc, ...S.theme, books }) : '';
+  return Read.homeHtml({ T, esc, name: S.acct && S.acct !== 'none' ? S.acct.name : '', books, menuFor: S.rdMenu, scene,
     keep: kb ? { ...k, title: kb.title, cover: kb.cover } : null, workshop: canWorkshop(), uiName: UI[S.ui].name, sample: S.sample ? T('sample') : '' });
+}
+// The holiday scene (themes/themes.json, Owner 2 Dec 2026): the first theme whose dates cover today; none or any failure → the plain home.
+async function loadTheme() {
+  try {
+    const t = Read.pickTheme((await getJson('themes/themes.json')).themes);
+    if (!t) return;
+    const base = `themes/${t.id}/`, slots = await getJson(base + 'slots.json');
+    document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: base + 'theme.css' }));
+    S.theme = { id: t.id, base, slots };
+    if (S.route.view === 'library') render();
+  } catch { /* no scene */ }
 }
 function savePlace(id, at, m) {
   const p = S.places[id];
@@ -1295,6 +1308,10 @@ function render() {
   }
   if (r.view === 'book' && r.tab === 'layout') mountLayoutPreview();
   if (r.view === 'read') checkFit();
+  // The Library ⋯ menu: under a narrow cover in the first column the right-anchored menu would run past the left edge, so
+  // anchor it left. Done here, not in the click handler, so every re-render with the menu open keeps it (Larry, PR #13).
+  const menu = r.view === 'library' && S.rdMenu && app.querySelector('.rd-menu');
+  if (menu && menu.getBoundingClientRect().left < 8) menu.classList.add('rd-menu-l');
 }
 let toastTimer;
 function toast(m) {
@@ -1378,10 +1395,7 @@ document.addEventListener('click', e => {
   if (a === 'rd-go') return go(`read/${encodeURIComponent(S.route.id)}/${Math.max(0, +k)}`, true);
   if (a === 'rd-menu') {
     S.rdMenu = S.rdMenu === k ? null : k; render();
-    const m = document.querySelector('.rd-menu');
-    // A narrow cover in the first column: the right-anchored menu would run past the left edge, so anchor it left instead.
-    if (m && m.getBoundingClientRect().left < 8) m.classList.add('rd-menu-l');
-    return m?.querySelector('[role="menuitem"]')?.focus();
+    return document.querySelector('.rd-menu [role="menuitem"]')?.focus();
   }
   if (a === 'rd-aa') { S.rdSizeOpen = !S.rdSizeOpen; return render(); }
   if (a === 'rd-size') { S.rsize = Math.min(Read.SIZES.length - 1, Math.max(0, S.rsize + (+k))); store.set('be.rsize', String(S.rsize)); return render(); }
@@ -1691,3 +1705,4 @@ render();
 loadMe();
 loadShelf();
 loadLibrary().then(onRoute);
+loadTheme();
