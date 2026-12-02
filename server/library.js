@@ -4,6 +4,7 @@
 // Admins see and edit every book. Anyone else sees only the books an admin opened to them.
 // "read" = read it in the Library; "edit" = also add it to My shelf, change it and send it back to the author.
 import { HttpError } from './access.js';
+import { bookPreset } from './preset.js';
 
 const INDEX_KEY = 'system/library.json';
 export const MAX_BOOKS = 300, MAX_FILE = 30 * 1024 * 1024;
@@ -37,7 +38,8 @@ export function canOn(me, entry) {
   return a === 'edit' || a === 'read' ? a : null;
 }
 
-/** The Library as one person sees it (docs/book-file-format.md §3), plus `can` per book. Never shows who else has access. */
+/** The Library as one person sees it (docs/book-file-format.md §3), plus `can` per book and this person's own preset
+ *  (`story` languages, `layout`) where the admin set one. Never shows who else has access or their presets. */
 export function libraryFor(me, books) {
   return {
     format: 'book-editor-library', formatVersion: 1,
@@ -45,7 +47,7 @@ export function libraryFor(me, books) {
       id: b.id, bookVersion: b.bookVersion, titles: b.titles, languages: b.languages,
       ...(b.languageNames && Object.keys(b.languageNames).length ? { languageNames: b.languageNames } : {}),
       ...(b.round ? { round: b.round } : {}),
-      ...(b.cover ? { cover: b.cover } : {}), shared: b.shared, bytes: b.bytes, can,
+      ...(b.cover ? { cover: b.cover } : {}), shared: b.shared, bytes: b.bytes, can, ...bookPreset(me.preset, b),
     })),
   };
 }

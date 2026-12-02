@@ -214,10 +214,13 @@ it to My shelf takes.
 On the Cloudflare site the Library is private (R2, `functions/library/`): each person gets only the books an
 admin opened to them, and each entry carries `can`: `"read"` (read in the Library only) or `"edit"` (also add to
 My shelf and send back). An entry without `can` (the sample, older Libraries) means `"edit"`.
+Where the admin set up this person (Settings → People → Set up, since 2026-12-02), an entry may also carry
+`story` (the story languages to show first, a list of codes the book has) and `layout` (`"a5"` or `"tv"`). Both are
+optional and only this person's own; a reader app that does not know them ignores them (`formatVersion` stays 1).
 
 Send back / Approve story for a Library book the person may edit goes straight to the author's private inbox
 (`POST /api/inbox { id, changes }`, the changes file of §2); admins download it under Settings → Sent back to you.
-Anywhere else (the sample, the public demo, or when sending fails) the changes file is saved on the device instead.
+Anywhere else (the made-up sample on a local copy, or when sending fails) the changes file is saved on the device instead.
 
 A book entry may also carry `languageNames`, copied from its `book.json`, so Library cards
 name typed-in languages too.

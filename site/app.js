@@ -10,6 +10,8 @@ import * as Work from './work.js';
 import * as Id from './identity.js';
 import * as Layout from './layout.js';
 import * as Pdf from './pdf.js';
+import * as Read from './read.js';
+import { canPasskey, savePasskey, cancelled } from './signin/passkey.js';
 
 // ---- Library location ----
 // The real Library sits at the app's own address under library/ (behind Cloudflare Access).
@@ -35,7 +37,11 @@ const S = {
   ui: firstUi(), langSheet: false,
   lib: null, libBase: null, sample: false, libError: null,    // libError: 'loadFail' | 'tooNew'
   books: {},                                                   // id -> { book, story } | { error }
-  readLang: {},                                                // id -> story language picked in the reader
+  // Read (the reader's home + reading room, read.js): this device's places, story languages, text size; the open ⋯ menu / Aa / hint
+  places: (() => { try { return JSON.parse(store.get('be.places')) || {}; } catch { return {}; } })(),   // id -> { at, m, t }
+  shown: (() => { try { return JSON.parse(store.get('be.shown')) || {}; } catch { return {}; } })(),     // id -> [story languages]
+  rsize: (() => { const n = parseInt(store.get('be.rsize'), 10); return n >= 0 && n < Read.SIZES.length ? n : Read.SIZE_DEFAULT; })(),
+  rdMenu: null, rdSizeOpen: false, rdHintOff: {},
   route: { view: 'library' },
   shelf: null, folders: [], shelfError: null, covers: {},      // shelf: book records from this device
   adding: null,                                                // { id, n, m } while a book is copied in
@@ -56,6 +62,7 @@ const S = {
   acct: null, people: null, peopleErr: null, pForm: { email: '', name: '', role: 'reader', editing: false }, pBusy: false, pRemove: null,
   invite: null, passOpen: false,
   // Admin: Library books (with who may see them), what readers sent back, an upload in progress, the open sheets
+  presetFor: null,                                             // { email, draft: preset, busy } the Set up sheet (Settings → People)
   aBooks: null, aBooksErr: null, upload: null, accessFor: null, bkRemove: null, inbox: null, inboxErr: null,
   sending: false,
 };
@@ -206,6 +213,7 @@ function onRoute() {
   if (r.view === 'book' && !S.me && !S.nameSheet) openId();
   if (r.view !== 'book') S.nameSheet = false;
   if (r.view === 'read' && S.lib) loadBook(r.id);
+  if (r.view !== prev.view || r.id !== prev.id) Object.assign(S, { rdMenu: null, rdSizeOpen: false });
   if (r.view === 'book') loadMine(r.id); else closeMine();
   if (r.view === 'settings') loadAccount();
   render();
@@ -219,7 +227,6 @@ const ICON_GLOBE = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" 
 const ICON_SHELF = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M2 21h20"/><rect x="4" y="5" width="4" height="16"/><rect x="9" y="3" width="4" height="18"/><path d="M14.6 6.4l3.8-1 3.4 14.6-3.8 1z"/></svg>';
 const ICON_LIB = '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M2 9l10-5 10 5z"/><path d="M5 9v9M9.7 9v9M14.3 9v9M19 9v9"/><path d="M2 21h20"/></svg>';
 const ICON_PEN = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
-const ICON_READ = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 6c-2-1.5-5-2-8-1.5v14c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5v-14c-3-.5-6 0-8 1.5z"/><path d="M12 6v14"/></svg>';
 const ICON_GEAR = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/></svg>';
 const ICON_CHECK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7.5 12.5l3 3 6-6.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -251,31 +258,63 @@ const problem = (key, act) => `<div class="msg ${key === 'tooNew' ? '' : 'bad'}"
 const sampleNote = () => S.sample ? `<p class="muted" style="margin:0">${esc(T('sample'))}</p>` : '';
 const addingLabel = () => S.adding.m ? T('addingN', { n: S.adding.n, m: S.adding.m }) : T('adding');
 
-function addButton(id, big) {
-  if (readOnlyBook(id) && !onShelf(id)) return `<span class="chip rochip">${esc(T('readOnlyChip'))}</span>`;
-  if (S.adding?.id === id) return `<button class="btn primary ${big ? 'bigbtn' : 'addbig'}" disabled aria-busy="true">${esc(addingLabel())}</button>`;
-  if (onShelf(id)) return `<button class="btn onbtn ${big ? 'bigbtn' : ''}" data-act="open-mine" data-k="${esc(id)}">${esc(T('onShelfOpen'))}</button>`;
-  return big ? `<button class="btn primary bigbtn" data-act="add" data-k="${esc(id)}" ${S.adding ? 'disabled' : ''}>${ICON_PEN}${esc(T('addShelf'))}</button>`
-    : `<button class="btn primary addbig" data-act="add" data-k="${esc(id)}" ${S.adding ? 'disabled' : ''}>${ICON_PEN}<span>${esc(T('addShelf'))}<small>${esc(T('addSub'))}</small></span></button>`;
-}
 
 // eBooks' cover card (coverCard): .bk > .cv (picture, or a plain coloured cover with its title) + .bk-t + .bk-s.
 const COVER_C = '#2F6B5E';
 const coverOf = (src, title) => src ? `<span class="cv img"><img src="${esc(src)}" alt="" loading="lazy">` : `<span class="cv plain"><span class="cvt">${esc(title)}</span>`;
-function libraryView() {
-  if (S.libError) return problem(S.libError, S.libError === 'loadFail' ? 'retry-lib' : null);
-  if (!S.lib) return `<div class="loading">${esc(T('loading'))}</div>`;
-  const books = S.lib.books.slice().sort((a, b) => String(b.shared).localeCompare(String(a.shared)));
-  const head = `<div class="home-h"><h1>${esc(T('library'))}</h1></div><p class="muted" style="margin:0">${esc(T('libIntro'))}</p>${sampleNote()}`;
-  if (!books.length) return `<div class="home">${head}<div class="emptybox"><p>${esc(T('libEmpty'))}</p></div></div>`;
-  const card = b => {
-    const title = titleOf(b.titles, b.languages, S.ui);
-    return `<div class="libcard"><button class="bk" data-act="read" data-k="${esc(b.id)}" style="--c:${COVER_C}">
-        ${coverOf(b.cover && S.libBase + b.cover, title)}<span class="readtag">${ICON_READ}${esc(T('read'))}</span></span>
-        <span class="bk-t">${esc(title)}</span><span class="bk-l">${esc((b.languages || []).map(l => langName(l, b.languageNames)).join(' · '))}</span></button>
-      ${addButton(b.id, false)}</div>`;
+
+// ---- Read: the reader's home (read.js). Everyone lands here; editors also get My shelf and a ⋯ menu per book. ----
+const canWorkshop = () => S.acct?.role === 'admin' || !!S.shelf?.length || !!S.lib?.books.some(b => b.can !== 'read');
+function readHome() {
+  if (S.libError) return `<div class="rd-home">${problem(S.libError, S.libError === 'loadFail' ? 'retry-lib' : null)}</div>`;
+  if (!S.lib) return `<div class="rd-home"><div class="loading">${esc(T('loading'))}</div></div>`;
+  const lib = S.lib.books.slice().sort((a, b) => String(b.shared).localeCompare(String(a.shared)));
+  const view = b => {
+    const title = titleOf(b.titles, b.languages, S.ui), p = S.places[b.id];
+    const langs = Read.shownLangs(b.languages, { device: S.shown[b.id], preset: b.story, ui: S.ui }).map(l => langName(l, b.languageNames));
+    const menu = readOnlyBook(b.id) ? null : [onShelf(b.id) ? { act: 'open-mine', label: T('onShelfOpen') }
+      : { act: 'add', label: S.adding?.id === b.id ? addingLabel() : T('addShelf'), sub: T('addSub'), disabled: !!S.adding }];
+    return { id: b.id, title, cover: b.cover && S.libBase + b.cover, langs, isNew: Read.isNew(b, S.places), menu,
+      at: p && p.at >= 1 && p.at <= p.m ? p.at : 0 };
   };
-  return `<div class="home">${head}<section class="shelf"><div class="covers">${books.map(card).join('')}</div></section></div>`;
+  const books = lib.map(view);
+  const k = Read.pickKeep(lib, S.places), kb = k && books.find(b => b.id === k.id);
+  return Read.homeHtml({ T, esc, name: S.acct && S.acct !== 'none' ? S.acct.name : '', books, menuFor: S.rdMenu,
+    keep: kb ? { ...k, title: kb.title, cover: kb.cover } : null, workshop: canWorkshop(), uiName: UI[S.ui].name, sample: S.sample ? T('sample') : '' });
+}
+function savePlace(id, at, m) {
+  const p = S.places[id];
+  if (p && p.at === at && p.m === m) return;
+  S.places[id] = { at, m, t: Date.now() };
+  store.set('be.places', JSON.stringify(S.places));
+}
+function readScreen() {
+  const { id } = S.route;
+  const wrap = x => `<div class="rd-home"><header class="rd-top"><button class="rd-big soft" data-act="go" data-k="library">${esc(T('rdBack'))}</button></header>${x}</div>`;
+  if (S.libError) return wrap(problem(S.libError, S.libError === 'loadFail' ? 'retry-lib' : null));
+  if (!S.lib) return wrap(`<div class="loading">${esc(T('loading'))}</div>`);
+  const entry = libEntry(id);
+  if (!entry) return wrap(problem('notFound'));
+  const B = S.books[id];
+  if (!B || B.loading) return wrap(`<div class="loading">${esc(T('loading'))}</div>`);
+  if (B.error) return wrap(problem(B.error, B.error === 'bookFail' ? 'retry-book' : null));
+  const { book, story } = B, m = story.length, at = Math.min(S.route.at, m + 1), P = book.pictures || {};
+  const shown = Read.shownLangs(book.languages, { device: S.shown[id], preset: entry.story, ui: S.ui });
+  const src = path => path ? B.dir + path : '';
+  let page = { pic: src(P.covers?.front) };
+  if (at >= 1 && at <= m) {
+    const s = story[at - 1], k = String(s.number);
+    page = { pic: src(P.colour?.[k] || P.small?.[k] || P.colouring?.[k]), title: s.title, text: s.text };
+  }
+  savePlace(id, at, m);
+  return Read.readerHtml({ T, esc, id, title: titleOf(book.titles, book.languages, shown[0]), at, m, page, shown, size: S.rsize,
+    langs: book.languages.map(l => ({ code: l, label: langName(l, book.languageNames) })), sizeOpen: S.rdSizeOpen, hint: false });
+}
+// Story fit (Owner 2026-12-02): when a page needs more than two screens, offer smaller words right then.
+function checkFit() {
+  const page = document.querySelector('.rd-page'), hint = document.querySelector('.rd-hint');
+  if (!page || !hint) return;
+  hint.hidden = !(Read.tooLong(page.scrollHeight, page.clientHeight) && S.rsize > 0 && !S.rdHintOff[S.route.id] && !S.rdSizeOpen);
 }
 
 const folderColour = i => `hsl(${30 + i * 140} 45% 55%)`;
@@ -445,11 +484,17 @@ async function shareInvite() {
 }
 async function savePasscode() {
   const a = document.getElementById('mp')?.value || '', b = document.getElementById('mp2')?.value || '';
-  if ([...a].length < 6) { toast(errText('passcode-short')); return document.getElementById('mp')?.focus(); }
+  if ([...a].length < 8) { toast(errText('passcode-short')); return document.getElementById('mp')?.focus(); }
   if (a !== b) { toast(T('passDiffer')); return document.getElementById('mp2')?.focus(); }
   S.pBusy = true; render();
   try { await api('POST', 'api/passcode', { passcode: a }); S.acct.hasPasscode = true; S.passOpen = false; toast(T('passSaved')); }
   catch (e) { toast(errText(e.code)); }
+  S.pBusy = false; render();
+}
+async function savePk() {
+  S.pBusy = true; render();
+  try { const r = await savePasskey(); if (r.already) toast(T('pkAlready')); else { S.acct.passkeys = r.passkeys; toast(T('pkSavedT')); } }
+  catch (e) { if (!cancelled(e)) toast(errText(e.code)); }
   S.pBusy = false; render();
 }
 async function removePerson(email) {
@@ -466,14 +511,16 @@ function settingsView() {
   if (a === 'none') return `<div class="home">${head}<section class="card setcard"><h2>${esc(T('account'))}</h2><p class="muted">${esc(T('noAccount'))}</p></section></div>`;
   const passForm = S.passOpen ? `<form class="pform" id="f-pass" novalidate>
       <input class="hp" name="username" autocomplete="username" value="${esc(a.email)}" readonly tabindex="-1" aria-hidden="true">
-      <label class="fl" for="mp">${esc(T('newPassL'))}</label><input id="mp" class="nickin" type="password" autocomplete="new-password" minlength="6" maxlength="128">
-      <label class="fl" for="mp2">${esc(T('againL'))}</label><input id="mp2" class="nickin" type="password" autocomplete="new-password" minlength="6" maxlength="128">
+      <label class="fl" for="mp">${esc(T('newPassL'))}</label><input id="mp" class="nickin" type="password" autocomplete="new-password" minlength="8" maxlength="128">
+      <label class="fl" for="mp2">${esc(T('againL'))}</label><input id="mp2" class="nickin" type="password" autocomplete="new-password" minlength="8" maxlength="128">
       <div class="sheetacts"><button type="button" class="btn bigbtn" data-act="pass-cancel">${esc(T('cancel'))}</button>
         <button type="submit" class="btn primary bigbtn" ${S.pBusy ? 'disabled aria-busy="true"' : ''}>${esc(T('savePass'))}</button></div></form>`
     : `<button class="btn bigbtn" data-act="pass-open">${esc(T(a.hasPasscode ? 'changePass' : 'setPass'))}</button>`;
   const acct = `<section class="card setcard"><h2>${esc(T('account'))}</h2>
     <p class="who"><span class="muted">${esc(T('signedInAs'))}</span> <b class="mail">${esc(a.email)}</b> ${roleChip(a.role)}</p>
-    <p class="muted">${esc(T(a.hasPasscode ? 'passSet' : 'passNone'))}</p>${passForm}
+    <p class="muted">${esc(T(!canPasskey() ? 'pkNoBrowser' : a.passkeys ? 'pkHave' : 'pkNone'))}</p>
+    ${canPasskey() ? `<button class="btn bigbtn${a.passkeys ? '' : ' primary'}" data-act="pk-save" ${S.pBusy ? 'disabled aria-busy="true"' : ''}>${esc(T('pkSaveHere'))}</button>` : ''}
+    ${a.role === 'admin' ? `<p class="muted">${esc(T(a.hasPasscode ? 'passSet' : 'passNone'))}</p>${passForm}` : ''}
     <a class="btn bigbtn" href="/signout">${esc(T('signOut'))}</a></section>`;
   return `<div class="home">${head}${acct}${a.role === 'admin' ? inboxCard() + booksCard() + peopleCard(a) : ''}</div>`;
 }
@@ -495,8 +542,8 @@ function peopleCard(a) {
   else {
     const fixed = S.people.fixed.map(e => `<li class="prs"><div class="pm"><b class="mail">${esc(e)}</b><span class="tags">${roleChip('admin')}<span class="muted tiny">${esc(T('ownerTag'))}${e === a.email ? ' · ' + esc(T('youTag')) : ''}</span></span></div></li>`);
     const rows = S.people.people.slice().sort((x, y) => (x.name || x.email).localeCompare(y.name || y.email)).map(p => `<li class="prs"><div class="pm">${p.name ? `<b>${esc(p.name)}</b><span class="mail muted">${esc(p.email)}</span>` : `<b class="mail">${esc(p.email)}</b>`}
-        <span class="tags">${roleChip(p.role)}${passChip(p)}${p.email === a.email ? `<span class="muted tiny">${esc(T('youTag'))}</span>` : ''}</span></div>
-        <div class="pa"><button class="btn" data-act="p-edit" data-k="${esc(p.email)}" ${S.pBusy ? 'disabled' : ''}>${esc(T('editP'))}</button><button class="btn" data-act="p-invite" data-k="${esc(p.email)}" ${S.pBusy ? 'disabled' : ''}>${esc(T('inviteP'))}</button>${p.email === a.email ? '' : `<button class="btn danger" data-act="p-remove" data-k="${esc(p.email)}" ${S.pBusy ? 'disabled' : ''}>${esc(T('removeP'))}</button>`}</div></li>`);
+        <span class="tags">${roleChip(p.role)}${passChip(p)}${p.preset ? `<span class="chip good">${esc(T('psChip'))}</span>` : ''}${p.email === a.email ? `<span class="muted tiny">${esc(T('youTag'))}</span>` : ''}</span></div>
+        <div class="pa"><button class="btn" data-act="p-edit" data-k="${esc(p.email)}" ${S.pBusy ? 'disabled' : ''}>${esc(T('editP'))}</button><button class="btn" data-act="p-preset" data-k="${esc(p.email)}" ${S.pBusy ? 'disabled' : ''}>${esc(T('psSetUp'))}</button><button class="btn" data-act="p-invite" data-k="${esc(p.email)}" ${S.pBusy ? 'disabled' : ''}>${esc(T('inviteP'))}</button>${p.email === a.email ? '' : `<button class="btn danger" data-act="p-remove" data-k="${esc(p.email)}" ${S.pBusy ? 'disabled' : ''}>${esc(T('removeP'))}</button>`}</div></li>`);
     list = `<ul class="plist">${fixed.join('')}${rows.join('')}</ul>${rows.length ? '' : `<p class="muted">${esc(T('nobodyYet'))}</p>`}`;
   }
   const reqs = S.people?.requests || [];
@@ -582,6 +629,49 @@ function openAccess(id) {
   S.accessFor = { id, draft: { ...(b.access || {}) }, busy: false }; render();
   document.querySelector('.accsheet button')?.focus();
 }
+// ---- Presets (Owner 2026-12-02, audit v5 Q1): what one person sees first, set by the admin; server/preset.js ----
+function openPreset(email) {
+  const p = S.people?.people.find(x => x.email === email); if (!p) return;
+  S.presetFor = { email, draft: JSON.parse(JSON.stringify(p.preset || {})), busy: false };
+  if (!S.aBooks) loadAdminBooks();
+  render(); document.querySelector('.presheet h2')?.focus();
+}
+function presetSet(kind, k, id) {
+  const d = S.presetFor?.draft; if (!d) return;
+  if (kind === 'ui') { if (k) d.ui = k; else delete d.ui; return render(); }
+  d.books = d.books || {}; const b = d.books[id] = d.books[id] || {};
+  if (kind === 'layout') b.layout = k;
+  if (kind === 'story') { const s = new Set(b.story || []); s.has(k) ? s.delete(k) : s.add(k); const bk = S.aBooks?.find(x => x.id === id);
+    b.story = (bk?.languages || [...s]).filter(l => s.has(l)); if (!b.story.length) delete b.story; }
+  render();
+}
+async function savePreset() {
+  const P = S.presetFor; if (!P || P.busy) return;
+  P.busy = true; render();
+  try {
+    S.people = await api('POST', 'api/admin/people', { action: 'preset', email: P.email, preset: P.draft });
+    const p = S.people.people.find(x => x.email === P.email); S.presetFor = null; toast(T('psSaved', { name: p?.name || P.email }));
+  } catch (e) { P.busy = false; toast(errText(e.code)); }
+  render();
+}
+function presetSheet() {
+  const P = S.presetFor, p = P && S.people?.people.find(x => x.email === P.email);
+  if (!p || S.route.view !== 'settings') return '';
+  const d = P.draft, name = p.name || p.email;
+  const btn = (kind, k, id, on, label, lang) => `<button type="button" data-act="ps-set" data-f="${kind}" data-k="${esc(k)}" data-id="${esc(id || '')}" aria-pressed="${on}"${lang ? ` lang="${esc(lang)}"` : ''}>${esc(label)}</button>`;
+  const ui = `<div class="seg wrapseg" role="group" aria-label="${esc(T('psMenu'))}">${btn('ui', '', '', !d.ui, T('psDevice'))}${Object.keys(UI).map(k => btn('ui', k, '', d.ui === k, UI[k].name, k)).join('')}</div>`;
+  const open = (S.aBooks || []).filter(b => p.role === 'admin' || b.access?.[p.email]);
+  const books = open.map(b => { const cur = d.books?.[b.id] || {};
+    return `<li class="psbook"><b>${esc(bookTitle(b))}</b>
+      <span class="fl">${esc(T('psStory'))}</span><div class="seg wrapseg" role="group" aria-label="${esc(T('psStory'))}: ${esc(bookTitle(b))}">${b.languages.map(l => btn('story', l, b.id, !!cur.story?.includes(l), langName(l, b.languageNames), l)).join('')}</div>
+      <span class="fl">${esc(T('psLayout'))}</span><div class="seg" role="group" aria-label="${esc(T('psLayout'))}: ${esc(bookTitle(b))}">${[['a5', 'targetA5'], ['tv', 'targetTv']].map(([v, l]) => btn('layout', v, b.id, (cur.layout || 'a5') === v, T(l))).join('')}</div></li>`; }).join('');
+  return `<div class="sheetbox" data-act="ps-close"><section class="card accsheet presheet" role="dialog" aria-modal="true" aria-labelledby="psh" data-stop="1">
+    <h2 id="psh" tabindex="-1">${esc(T('psT', { name }))}</h2><p class="muted">${esc(T('psHelp'))}</p>
+    <h3 class="fl">${esc(T('psMenu'))}</h3>${ui}
+    <h3 class="fl">${esc(T('psBooks'))}</h3><p class="muted tiny">${esc(T('psStoryHelp'))}</p>
+    ${!S.aBooks ? `<div class="loading">${esc(T('loading'))}</div>` : open.length ? `<ul class="plist pslist">${books}</ul>` : `<p class="muted">${esc(T('psNoBooks', { name }))}</p>`}
+    <div class="sheetacts"><button class="btn bigbtn" data-act="ps-close">${esc(T('cancel'))}</button><button class="btn primary bigbtn" data-act="ps-save" ${P.busy ? 'disabled aria-busy="true"' : ''}>${esc(T('savePerson'))}</button></div></section></div>`;
+}
 async function saveAccess() {
   const A = S.accessFor; if (!A || A.busy) return;
   A.busy = true; render();
@@ -632,8 +722,10 @@ function inboxCard() {
       <div class="pa"><a class="btn" href="${esc('api/admin/inbox?key=' + encodeURIComponent(x.key))}" download>${esc(T('ibGet'))}</a><button class="btn" data-act="ib-done" data-k="${esc(x.key)}" ${S.pBusy ? 'disabled' : ''}>${esc(T('ibDone'))}</button></div></li>`).join('')}</ul>`;
   return `<section class="card setcard"><h2>${esc(T('inboxT'))}${S.inbox?.length ? ` <span class="chip">${S.inbox.length}</span>` : ''}</h2><p class="muted">${esc(T('inboxHelp'))}</p>${list}</section>`;
 }
-const passChip = p => p.pass ? `<span class="chip good">${esc(T('chipPass'))}</span>`
-  : p.inviteUntil && Date.parse(p.inviteUntil) > Date.now() ? `<span class="chip warn">${esc(T('chipInvite'))}</span>` : `<span class="chip">${esc(T('chipNoPass'))}</span>`;
+const passChip = p => p.passkey ? `<span class="chip good">${esc(T('chipPasskey'))}</span>`
+  : p.inviteUntil && Date.parse(p.inviteUntil) > Date.now() ? `<span class="chip warn">${esc(T('chipInvite'))}</span>`
+  : p.pass ? `<span class="chip">${esc(T('chipPass'))}</span>`
+  : p.linkUsed ? `<span class="chip warn">${esc(T('chipLinkUsed'))}</span>` : `<span class="chip">${esc(T('chipNoSign'))}</span>`;
 function inviteSheet() {
   const inv = S.invite;
   if (!inv || S.route.view !== 'settings') return '';
@@ -654,47 +746,6 @@ function removeSheet() {
 }
 
 // The reader, for a Library copy (read) or a shelf copy (mine). Picture left, words right, one language at a time.
-function readerBody({ id, book, story, src, back, tag, call }) {
-  const langs = book.languages, m = story.length;
-  let lg = S.readLang[id];
-  if (!langs.includes(lg)) lg = langs.includes(S.ui) ? S.ui : langs[0];
-  const at = Math.min(S.route.at, m), title = titleOf(book.titles, langs, lg);
-  const img = path => path && src(path) ? `<img src="${esc(src(path))}" alt="">` : '';
-  let page;
-  if (at === 0) {
-    page = `<div class="rpic">${img(book.pictures?.covers?.front)}</div>
-      <div class="rtext" lang="${esc(lg)}"><h3>${esc(title)}</h3><p class="hint" lang="${S.ui}">${esc(T('startRead'))}</p></div>`;
-  } else {
-    const s = story[at - 1], P = book.pictures || {}, k = String(s.number);
-    const pic = P.colour?.[k] || P.small?.[k] || P.colouring?.[k];
-    const words = s.text?.[lg] || '';
-    page = `<div class="rpic">${img(pic)}</div><div class="rtext" lang="${esc(lg)}">
-      ${s.title?.[lg] ? `<h3>${esc(s.title[lg])}</h3>` : ''}
-      ${words ? `<p>${esc(words)}</p>` : `<p class="gap" lang="${S.ui}">${esc(T('noWords'))}</p>`}
-      ${at === m ? `<p class="hint" lang="${S.ui}">— ${esc(T('theEnd'))} —</p>` : ''}</div>`;
-  }
-  const next = at < m;
-  return `<section class="card">
-    <div class="rtop">${back}<h2 lang="${esc(lg)}">${esc(title)}</h2><span class="rotag">${esc(tag)}</span></div>
-    ${langs.length > 1 ? `<div class="rlangs" role="group" aria-label="${esc(T('readIn'))}"><span class="lbl">${esc(T('readIn'))}</span>${langs.map(l =>
-      `<button class="rlang" lang="${esc(l)}" aria-pressed="${l === lg}" data-act="rlang" data-k="${esc(l)}">${esc(langName(l, book.languageNames))}</button>`).join('')}</div>` : ''}
-    <div class="rbook ${next ? 'tap' : ''}" ${next ? `data-act="rnav" data-k="${at + 1}"` : ''}>${page}</div>
-    <div class="rnav"><span>${at > 0 ? `<button class="btn" data-act="rnav" data-k="${at - 1}">${esc(T('rPrev'))}</button>` : ''}</span>
-      <span class="pn">${at === 0 ? esc(T('cover')) : esc(T('pageOf', { n: at, m }))}</span>
-      <span>${next ? `<button class="btn primary" data-act="rnav" data-k="${at + 1}">${esc(T('rNext'))}</button>` : ''}</span></div>
-  </section>${call}`;
-}
-function readerScreen() {
-  const { id } = S.route, back = `<button class="btn bigbtn" data-act="go" data-k="library">${esc(T('backLib'))}</button>`;
-  if (S.libError) return problem(S.libError, S.libError === 'loadFail' ? 'retry-lib' : null);
-  if (!S.lib) return `<div class="loading">${esc(T('loading'))}</div>`;
-  if (!S.lib.books.some(b => b.id === id)) return `<div class="rtop">${back}</div>${problem('notFound')}`;
-  const B = S.books[id];
-  if (!B || B.loading) return `<div class="rtop">${back}</div><div class="loading">${esc(T('loading'))}</div>`;
-  if (B.error) return `<div class="rtop">${back}</div>${problem(B.error, B.error === 'bookFail' ? 'retry-book' : null)}`;
-  const call = `<div class="rcall"><p>${esc(T(onShelf(id) ? 'onShelfMsg' : readOnlyBook(id) ? 'canReadOnly' : 'wantEdit'))}</p>${addButton(id, true)}</div>`;
-  return readerBody({ id, book: B.book, story: B.story, src: p => B.dir + p, back, tag: T('readOnly'), call });
-}
 // ---- A shelf book: top bar, Story / Layout steps ----
 const ICON_CM = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>';
 const ICON_CM_S = ICON_CM.replace(/width="20" height="20"/, 'width="14" height="14"');
@@ -734,8 +785,8 @@ function nameSheet() {
     <div class="symgrid" role="group" aria-labelledby="idp">${Id.SYMBOLS.map(x => `<button class="symbtn" data-act="id-sym" data-k="${x}" aria-pressed="${x === D.symbol}"${D.colour ? ` style="--c:${D.colour}"` : ''}>${x}</button>`).join('')}</div>
     <div class="flbl" id="idc">${esc(T('idColour'))}</div>
     <div class="colgrid" role="group" aria-labelledby="idc">${Id.COLOURS.map((c, i) => `<button class="colbtn" data-act="id-col" data-k="${c}" style="--c:${c}" aria-pressed="${c === D.colour}" aria-label="${esc(names[i] || c)}"></button>`).join('')}</div>
-    <label class="flbl" for="nm">${esc(T('idNick'))}</label>
-    <input id="nm" class="nickin" maxlength="${Id.NICK_MAX}" autocomplete="nickname" value="${esc(D.nick || '')}">
+    ${acctName() ? `<div class="flbl">${esc(T('idSignName'))}</div><p class="idname"><b>${esc(acctName())}</b></p>` : `<label class="flbl" for="nm">${esc(T('idNick'))}</label>
+    <input id="nm" class="nickin" maxlength="${Id.NICK_MAX}" autocomplete="nickname" value="${esc(D.nick || '')}">`}
     <div class="sheetacts"><button class="btn bigbtn" data-act="name-close">${esc(T(S.me ? 'cancel' : 'later'))}</button><button class="btn primary bigbtn" data-act="name-save" ${ok ? '' : 'disabled'}>${esc(T('save'))}</button></div></section></div>`;
 }
 const saveText = () => S.save === 'saving' ? T('saving') : S.save === 'saved' ? T('saved') : S.save === 'fail' ? T('notSaved') : '';
@@ -1156,11 +1207,14 @@ async function sharePdfAgain() {
 // The reader's identity: asked once per device, changeable (a shared tablet: each person picks their own).
 function saveName() {
   const box = document.getElementById('nm'), D = S.idDraft;
-  const me = D && Id.clean({ ...D, id: S.me?.id, nick: box ? box.value : D.nick });
+  const me = D && Id.clean({ ...D, id: S.me?.id, nick: acctName() || (box ? box.value : D.nick) });
   if (!me) return;
   S.me = me; Id.save(store, me); S.nameSheet = false; S.idDraft = null; render();
 }
-const myBy = () => S.me && { ...S.me };             // a copy kept on each change, comment and reply
+const myBy = () => S.me && { ...S.me, ...(acctName() ? { nick: acctName() } : {}) };   // a copy kept on each change, comment and reply
+// One identity (audit F3): signed in, the name on every change and comment is the sign-in name the owner gave; the picture and
+// colour stay the reader's own choice. A copy without sign-in (or an older file) keeps the device nickname.
+function acctName() { return S.acct && typeof S.acct === 'object' ? String(S.acct.name || '').trim().replace(/\s+/g, ' ').slice(0, Id.NICK_MAX) : ''; }
 
 // ---- Autosave: a short pause after typing, and at once when leaving the book or the page ----
 let saveTimer;
@@ -1197,14 +1251,17 @@ function render() {
   if (S.composing) { S.renderLater = true; return; }
   document.documentElement.lang = S.ui;
   const r = S.route;
-  const main = r.view === 'read' ? readerScreen() : r.view === 'book' ? bookScreen() : r.view === 'settings' ? settingsView()
-    : homeTabs(r.view) + (r.view === 'shelf' ? shelfView() : libraryView());
+  const reading = r.view === 'read' || r.view === 'library';
+  document.documentElement.classList.toggle('rdmode', reading);
+  const main = r.view === 'read' ? readScreen() : r.view === 'library' ? readHome() : r.view === 'book' ? bookScreen() : r.view === 'settings' ? settingsView()
+    : homeTabs(r.view) + shelfView();
   const app = document.getElementById('app');
   // Keep the box being typed in: same element id → same focus, cursor, selection and scroll.
   const f = document.activeElement, keep = f?.id && app.contains(f)
     ? { id: f.id, s: f.selectionStart, e: f.selectionEnd, d: f.selectionDirection, top: f.scrollTop } : null;
   app.classList.toggle('selecting', S.selecting && r.view === 'shelf');
-  app.innerHTML = (r.view === 'book' ? '' : header()) + main + actBar() + shelfSheet() + sendSheet() + pdfSheet() + nameSheet() + removeSheet() + inviteSheet() + accessSheet() + bookRemoveSheet() + langSheet();
+  app.classList.toggle('rdwrap', reading);
+  app.innerHTML = (r.view === 'book' || reading ? '' : header()) + main + actBar() + shelfSheet() + sendSheet() + pdfSheet() + nameSheet() + removeSheet() + inviteSheet() + accessSheet() + presetSheet() + bookRemoveSheet() + langSheet();
   const el = keep && document.getElementById(keep.id);
   if (el) {
     el.focus({ preventScroll: true });
@@ -1212,6 +1269,7 @@ function render() {
     el.scrollTop = keep.top;
   }
   if (r.view === 'book' && r.tab === 'layout') mountLayoutPreview();
+  if (r.view === 'read') checkFit();
 }
 let toastTimer;
 function toast(m) {
@@ -1251,9 +1309,14 @@ const closeSheet = () => { S.sheet = null; render(); document.querySelector('[da
 // ---- Events ----
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
+  // Read: a tap anywhere outside the open ⋯ menu or Aa box closes it.
+  if ((S.rdMenu || S.rdSizeOpen) && !e.target.closest('.rd-menu, .rd-pop, [data-act="rd-menu"], [data-act="rd-aa"]')) {
+    Object.assign(S, { rdMenu: null, rdSizeOpen: false });
+    if (!b || b.disabled) return render();
+  }
   if (!b || b.disabled) return;
   // A tap inside a sheet's card (not on a button) must not close the sheet.
-  if (['lang-close', 'sheet-close', 'name-close', 'send-close', 'pdf-close', 'p-remove-no', 'acc-close', 'bk-remove-no'].includes(b.dataset.act) && b.classList.contains('sheetbox') && e.target.closest('[data-stop]')) return;
+  if (['lang-close', 'sheet-close', 'name-close', 'send-close', 'pdf-close', 'p-remove-no', 'acc-close', 'ps-close', 'bk-remove-no'].includes(b.dataset.act) && b.classList.contains('sheetbox') && e.target.closest('[data-stop]')) return;
   const a = b.dataset.act, k = b.dataset.k;
   if (a === 'mark') return markTap(b);
   if (a === 'go') return go(k);
@@ -1262,6 +1325,10 @@ document.addEventListener('click', e => {
   if (a === 'bk-access') return openAccess(k);
   if (a === 'acc-set' && S.accessFor) { if (k === 'none') delete S.accessFor.draft[b.dataset.e]; else S.accessFor.draft[b.dataset.e] = k; return render(); }
   if (a === 'acc-save') return saveAccess();
+  if (a === 'p-preset') return openPreset(k);
+  if (a === 'ps-set') return presetSet(b.dataset.f, k, b.dataset.id);
+  if (a === 'ps-save') return savePreset();
+  if (a === 'ps-close') { S.presetFor = null; return render(); }
   if (a === 'acc-close') { S.accessFor = null; return render(); }
   if (a === 'bk-remove') { S.bkRemove = k; render(); return document.querySelector('[data-act="bk-remove-no"].btn')?.focus(); }
   if (a === 'bk-remove-no') { S.bkRemove = null; return render(); }
@@ -1274,6 +1341,7 @@ document.addEventListener('click', e => {
   if (a === 'inv-copy') return S.invite && copyText(inviteUrl(S.invite));
   if (a === 'inv-share') return shareInvite();
   if (a === 'inv-done') { S.invite = null; return render(); }
+  if (a === 'pk-save') return S.pBusy ? undefined : savePk();
   if (a === 'pass-open') { S.passOpen = true; render(); return document.getElementById('mp')?.focus(); }
   if (a === 'pass-cancel') { S.passOpen = false; return render(); }
   if (a === 'p-edit') { const p = S.people?.people.find(x => x.email === k); if (!p) return; S.pForm = { email: p.email, name: p.name || '', role: p.role, editing: true }; render(); return document.getElementById('pemail')?.scrollIntoView({ block: 'center' }); }
@@ -1281,10 +1349,24 @@ document.addEventListener('click', e => {
   if (a === 'p-remove') { S.pRemove = k; render(); return document.querySelector('[data-act="p-remove-no"].btn')?.focus(); }
   if (a === 'p-remove-no') { S.pRemove = null; return render(); }
   if (a === 'p-remove-yes') return removePerson(S.pRemove);
-  if (a === 'read') return go(`read/${encodeURIComponent(k)}/0`);
+  if (a === 'rd-open') return go(`read/${encodeURIComponent(k)}/${+b.dataset.at || 0}`);
+  if (a === 'rd-go') return go(`read/${encodeURIComponent(S.route.id)}/${Math.max(0, +k)}`, true);
+  if (a === 'rd-menu') { S.rdMenu = S.rdMenu === k ? null : k; render(); return document.querySelector('.rd-menu [role="menuitem"]')?.focus(); }
+  if (a === 'rd-aa') { S.rdSizeOpen = !S.rdSizeOpen; return render(); }
+  if (a === 'rd-size') { S.rsize = Math.min(Read.SIZES.length - 1, Math.max(0, S.rsize + (+k))); store.set('be.rsize', String(S.rsize)); return render(); }
+  if (a === 'rd-hint-yes' || a === 'rd-hint-no') {
+    S.rdHintOff[S.route.id] = true;
+    if (a === 'rd-hint-yes') { S.rsize = Math.max(0, S.rsize - 1); store.set('be.rsize', String(S.rsize)); }
+    return render();
+  }
+  if (a === 'rd-lang') {
+    const id = S.route.id, langs = S.books[id]?.book?.languages || [];
+    const cur = Read.shownLangs(langs, { device: S.shown[id], preset: libEntry(id)?.story, ui: S.ui });
+    const next = cur.includes(k) ? cur.filter(x => x !== k) : langs.filter(l => cur.includes(l) || l === k);
+    if (!next.length) return;
+    S.shown[id] = next; store.set('be.shown', JSON.stringify(S.shown)); return render();
+  }
   if (a === 'open-mine') return go(bookHash(k));
-  if (a === 'rnav') return go(`${S.route.view}/${encodeURIComponent(S.route.id)}/${k}`, true);
-  if (a === 'rlang') { S.readLang[S.route.id] = k; return render(); }
   if (a === 'add') return addBook(k);
   if (a === 'retry-lib') return loadLibrary().then(onRoute);
   if (a === 'retry-book') { delete S.books[S.route.id]; return loadBook(S.route.id); }
@@ -1498,15 +1580,17 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.target.id === 'pemail' || e.target.id === 'pname')) { e.preventDefault(); return savePerson(); }
   if (e.key === 'Escape' && S.pRemove) { S.pRemove = null; return render(); }
   if (e.key === 'Escape' && S.accessFor) { S.accessFor = null; return render(); }
+  if (e.key === 'Escape' && S.presetFor) { S.presetFor = null; return render(); }
   if (e.key === 'Escape' && S.bkRemove) { S.bkRemove = null; return render(); }
   if (e.key === 'Escape' && S.invite) { S.invite = null; return render(); }
   if (e.key === 'Enter' && e.target.id === 'nm') { e.preventDefault(); return saveName(); }
   if (e.key === 'Escape' && S.nameSheet) { S.nameSheet = false; S.idDraft = null; return render(); }
+  if (e.key === 'Escape' && (S.rdMenu || S.rdSizeOpen)) { Object.assign(S, { rdMenu: null, rdSizeOpen: false }); return render(); }
   if (S.route.view !== 'read' || S.langSheet || e.target.matches('input,textarea,select')) return;
   const story = S.books[S.route.id]?.story;
   if (!story) return;
-  const at = Math.min(S.route.at, story.length), base = `${S.route.view}/${encodeURIComponent(S.route.id)}/`;
-  if (e.key === 'ArrowRight' && at < story.length) go(base + (at + 1), true);
+  const at = Math.min(S.route.at, story.length + 1), base = `${S.route.view}/${encodeURIComponent(S.route.id)}/`;
+  if (e.key === 'ArrowRight' && at <= story.length) go(base + (at + 1), true);
   else if (e.key === 'ArrowLeft' && at > 0) go(base + (at - 1), true);
 });
 window.addEventListener('hashchange', onRoute);
@@ -1550,7 +1634,28 @@ document.addEventListener('compositionend', () => {
 window.addEventListener('pagehide', flushSave);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
 
+// Read: swipe sideways to turn the page; re-check the story fit when a picture finishes loading.
+let touchX = null, touchY = null;
+document.addEventListener('touchstart', e => { if (S.route.view === 'read') [touchX, touchY] = [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true });
+document.addEventListener('touchend', e => {
+  if (touchX === null || S.route.view !== 'read') return;
+  const dx = e.changedTouches[0].clientX - touchX, dy = e.changedTouches[0].clientY - touchY; touchX = null;
+  if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx)) return;
+  document.querySelectorAll('.rd-turn')[dx < 0 ? 1 : 0]?.click();
+});
+document.addEventListener('load', e => { if (e.target.closest?.('.rd-page')) checkFit(); }, true);
+window.addEventListener('resize', () => { if (S.route.view === 'read') checkFit(); });
+
+// Who is reading (name for "Hi, …!", the menu language the admin set for them). A copy without sign-in has none.
+async function loadMe() {
+  try { S.acct = await api('GET', 'api/me'); } catch { S.acct = 'none'; return; }
+  if (!store.get('be.ui') && UI[S.acct.ui]) S.ui = S.acct.ui;
+  if (S.me && acctName() && S.me.nick !== acctName()) { S.me = Id.clean({ ...S.me, nick: acctName() }); Id.save(store, S.me); }   // older nickname → sign-in name
+  render();
+}
+
 S.route = parseRoute();
 render();
+loadMe();
 loadShelf();
 loadLibrary().then(onRoute);
