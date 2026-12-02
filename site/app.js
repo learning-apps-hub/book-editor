@@ -785,8 +785,8 @@ function nameSheet() {
     <div class="symgrid" role="group" aria-labelledby="idp">${Id.SYMBOLS.map(x => `<button class="symbtn" data-act="id-sym" data-k="${x}" aria-pressed="${x === D.symbol}"${D.colour ? ` style="--c:${D.colour}"` : ''}>${x}</button>`).join('')}</div>
     <div class="flbl" id="idc">${esc(T('idColour'))}</div>
     <div class="colgrid" role="group" aria-labelledby="idc">${Id.COLOURS.map((c, i) => `<button class="colbtn" data-act="id-col" data-k="${c}" style="--c:${c}" aria-pressed="${c === D.colour}" aria-label="${esc(names[i] || c)}"></button>`).join('')}</div>
-    <label class="flbl" for="nm">${esc(T('idNick'))}</label>
-    <input id="nm" class="nickin" maxlength="${Id.NICK_MAX}" autocomplete="nickname" value="${esc(D.nick || '')}">
+    ${acctName() ? `<div class="flbl">${esc(T('idSignName'))}</div><p class="idname"><b>${esc(acctName())}</b></p>` : `<label class="flbl" for="nm">${esc(T('idNick'))}</label>
+    <input id="nm" class="nickin" maxlength="${Id.NICK_MAX}" autocomplete="nickname" value="${esc(D.nick || '')}">`}
     <div class="sheetacts"><button class="btn bigbtn" data-act="name-close">${esc(T(S.me ? 'cancel' : 'later'))}</button><button class="btn primary bigbtn" data-act="name-save" ${ok ? '' : 'disabled'}>${esc(T('save'))}</button></div></section></div>`;
 }
 const saveText = () => S.save === 'saving' ? T('saving') : S.save === 'saved' ? T('saved') : S.save === 'fail' ? T('notSaved') : '';
@@ -1207,11 +1207,14 @@ async function sharePdfAgain() {
 // The reader's identity: asked once per device, changeable (a shared tablet: each person picks their own).
 function saveName() {
   const box = document.getElementById('nm'), D = S.idDraft;
-  const me = D && Id.clean({ ...D, id: S.me?.id, nick: box ? box.value : D.nick });
+  const me = D && Id.clean({ ...D, id: S.me?.id, nick: acctName() || (box ? box.value : D.nick) });
   if (!me) return;
   S.me = me; Id.save(store, me); S.nameSheet = false; S.idDraft = null; render();
 }
-const myBy = () => S.me && { ...S.me };             // a copy kept on each change, comment and reply
+const myBy = () => S.me && { ...S.me, ...(acctName() ? { nick: acctName() } : {}) };   // a copy kept on each change, comment and reply
+// One identity (audit F3): signed in, the name on every change and comment is the sign-in name the owner gave; the picture and
+// colour stay the reader's own choice. A copy without sign-in (or an older file) keeps the device nickname.
+function acctName() { return S.acct && typeof S.acct === 'object' ? String(S.acct.name || '').trim().replace(/\s+/g, ' ').slice(0, Id.NICK_MAX) : ''; }
 
 // ---- Autosave: a short pause after typing, and at once when leaving the book or the page ----
 let saveTimer;
@@ -1647,6 +1650,7 @@ window.addEventListener('resize', () => { if (S.route.view === 'read') checkFit(
 async function loadMe() {
   try { S.acct = await api('GET', 'api/me'); } catch { S.acct = 'none'; return; }
   if (!store.get('be.ui') && UI[S.acct.ui]) S.ui = S.acct.ui;
+  if (S.me && acctName() && S.me.nick !== acctName()) { S.me = Id.clean({ ...S.me, nick: acctName() }); Id.save(store, S.me); }   // older nickname → sign-in name
   render();
 }
 
