@@ -11,6 +11,7 @@ import * as Id from './identity.js';
 import * as Layout from './layout.js';
 import * as Pdf from './pdf.js';
 import * as Read from './read.js';
+import { canPasskey, savePasskey, cancelled } from './signin/passkey.js';
 
 // ---- Library location ----
 // The real Library sits at the app's own address under library/ (behind Cloudflare Access).
@@ -483,11 +484,17 @@ async function shareInvite() {
 }
 async function savePasscode() {
   const a = document.getElementById('mp')?.value || '', b = document.getElementById('mp2')?.value || '';
-  if ([...a].length < 6) { toast(errText('passcode-short')); return document.getElementById('mp')?.focus(); }
+  if ([...a].length < 8) { toast(errText('passcode-short')); return document.getElementById('mp')?.focus(); }
   if (a !== b) { toast(T('passDiffer')); return document.getElementById('mp2')?.focus(); }
   S.pBusy = true; render();
   try { await api('POST', 'api/passcode', { passcode: a }); S.acct.hasPasscode = true; S.passOpen = false; toast(T('passSaved')); }
   catch (e) { toast(errText(e.code)); }
+  S.pBusy = false; render();
+}
+async function savePk() {
+  S.pBusy = true; render();
+  try { const r = await savePasskey(); if (r.already) toast(T('pkAlready')); else { S.acct.passkeys = r.passkeys; toast(T('pkSavedT')); } }
+  catch (e) { if (!cancelled(e)) toast(errText(e.code)); }
   S.pBusy = false; render();
 }
 async function removePerson(email) {
@@ -504,14 +511,16 @@ function settingsView() {
   if (a === 'none') return `<div class="home">${head}<section class="card setcard"><h2>${esc(T('account'))}</h2><p class="muted">${esc(T('noAccount'))}</p></section></div>`;
   const passForm = S.passOpen ? `<form class="pform" id="f-pass" novalidate>
       <input class="hp" name="username" autocomplete="username" value="${esc(a.email)}" readonly tabindex="-1" aria-hidden="true">
-      <label class="fl" for="mp">${esc(T('newPassL'))}</label><input id="mp" class="nickin" type="password" autocomplete="new-password" minlength="6" maxlength="128">
-      <label class="fl" for="mp2">${esc(T('againL'))}</label><input id="mp2" class="nickin" type="password" autocomplete="new-password" minlength="6" maxlength="128">
+      <label class="fl" for="mp">${esc(T('newPassL'))}</label><input id="mp" class="nickin" type="password" autocomplete="new-password" minlength="8" maxlength="128">
+      <label class="fl" for="mp2">${esc(T('againL'))}</label><input id="mp2" class="nickin" type="password" autocomplete="new-password" minlength="8" maxlength="128">
       <div class="sheetacts"><button type="button" class="btn bigbtn" data-act="pass-cancel">${esc(T('cancel'))}</button>
         <button type="submit" class="btn primary bigbtn" ${S.pBusy ? 'disabled aria-busy="true"' : ''}>${esc(T('savePass'))}</button></div></form>`
     : `<button class="btn bigbtn" data-act="pass-open">${esc(T(a.hasPasscode ? 'changePass' : 'setPass'))}</button>`;
   const acct = `<section class="card setcard"><h2>${esc(T('account'))}</h2>
     <p class="who"><span class="muted">${esc(T('signedInAs'))}</span> <b class="mail">${esc(a.email)}</b> ${roleChip(a.role)}</p>
-    <p class="muted">${esc(T(a.hasPasscode ? 'passSet' : 'passNone'))}</p>${passForm}
+    <p class="muted">${esc(T(!canPasskey() ? 'pkNoBrowser' : a.passkeys ? 'pkHave' : 'pkNone'))}</p>
+    ${canPasskey() ? `<button class="btn bigbtn${a.passkeys ? '' : ' primary'}" data-act="pk-save" ${S.pBusy ? 'disabled aria-busy="true"' : ''}>${esc(T('pkSaveHere'))}</button>` : ''}
+    ${a.role === 'admin' ? `<p class="muted">${esc(T(a.hasPasscode ? 'passSet' : 'passNone'))}</p>${passForm}` : ''}
     <a class="btn bigbtn" href="/signout">${esc(T('signOut'))}</a></section>`;
   return `<div class="home">${head}${acct}${a.role === 'admin' ? inboxCard() + booksCard() + peopleCard(a) : ''}</div>`;
 }
@@ -713,8 +722,10 @@ function inboxCard() {
       <div class="pa"><a class="btn" href="${esc('api/admin/inbox?key=' + encodeURIComponent(x.key))}" download>${esc(T('ibGet'))}</a><button class="btn" data-act="ib-done" data-k="${esc(x.key)}" ${S.pBusy ? 'disabled' : ''}>${esc(T('ibDone'))}</button></div></li>`).join('')}</ul>`;
   return `<section class="card setcard"><h2>${esc(T('inboxT'))}${S.inbox?.length ? ` <span class="chip">${S.inbox.length}</span>` : ''}</h2><p class="muted">${esc(T('inboxHelp'))}</p>${list}</section>`;
 }
-const passChip = p => p.pass ? `<span class="chip good">${esc(T('chipPass'))}</span>`
-  : p.inviteUntil && Date.parse(p.inviteUntil) > Date.now() ? `<span class="chip warn">${esc(T('chipInvite'))}</span>` : `<span class="chip">${esc(T('chipNoPass'))}</span>`;
+const passChip = p => p.passkey ? `<span class="chip good">${esc(T('chipPasskey'))}</span>`
+  : p.inviteUntil && Date.parse(p.inviteUntil) > Date.now() ? `<span class="chip warn">${esc(T('chipInvite'))}</span>`
+  : p.pass ? `<span class="chip">${esc(T('chipPass'))}</span>`
+  : p.linkUsed ? `<span class="chip warn">${esc(T('chipLinkUsed'))}</span>` : `<span class="chip">${esc(T('chipNoSign'))}</span>`;
 function inviteSheet() {
   const inv = S.invite;
   if (!inv || S.route.view !== 'settings') return '';
@@ -1327,6 +1338,7 @@ document.addEventListener('click', e => {
   if (a === 'inv-copy') return S.invite && copyText(inviteUrl(S.invite));
   if (a === 'inv-share') return shareInvite();
   if (a === 'inv-done') { S.invite = null; return render(); }
+  if (a === 'pk-save') return S.pBusy ? undefined : savePk();
   if (a === 'pass-open') { S.passOpen = true; render(); return document.getElementById('mp')?.focus(); }
   if (a === 'pass-cancel') { S.passOpen = false; return render(); }
   if (a === 'p-edit') { const p = S.people?.people.find(x => x.email === k); if (!p) return; S.pForm = { email: p.email, name: p.name || '', role: p.role, editing: true }; render(); return document.getElementById('pemail')?.scrollIntoView({ block: 'center' }); }

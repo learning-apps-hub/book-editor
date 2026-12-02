@@ -93,7 +93,12 @@ async function readList(env, key, field) {
   return { [field]: Array.isArray(data[field]) ? data[field] : [], etag: obj.etag };
 }
 export const readPeople = env => readList(env, PEOPLE_KEY, 'people');
-export const readRequests = env => readList(env, REQUESTS_KEY, 'requests');
+export const REQUEST_DAYS = 30;
+/** Waiting requests; ones older than REQUEST_DAYS drop out (and leave the store on the next write), so the queue can't stay full. */
+export async function readRequests(env) {
+  const r = await readList(env, REQUESTS_KEY, 'requests'), cut = Date.now() - REQUEST_DAYS * 864e5;
+  return { ...r, requests: r.requests.filter(x => Date.parse(x.changedAt || x.at) > cut) };
+}
 export async function writePeople(env, people, etag) {
   await writeList(env, PEOPLE_KEY, { format: 'book-editor-people', version: 1, people }, etag);
   peopleCache = { at: Date.now(), people };

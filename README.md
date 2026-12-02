@@ -10,4 +10,6 @@ Status: in use (see the releases page for the current version).
 - Format check: `node tools/check_fingerprint.mjs`
 
 Where it runs: Cloudflare Pages only (`dev` → the dev site, `main` → the live site), behind sign-in.
+Sign-in: the admin sends each person a private one-time link (7 days) that signs them in by name; they then save a passkey
+on each device (`server/webauthn.js`, no outside library). Admins may also keep a passcode. Security headers: `server/headers.js`.
 There is no public demo; to try it, serve `site/` locally and it opens on the made-up sample.

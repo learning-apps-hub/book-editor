@@ -86,7 +86,8 @@ let pass = 0; const ok = (c, m) => { assert.ok(c, m); pass++; };
 const eq = (a, b, m) => { assert.deepEqual(a, b, m); pass++; };
 const mw = async (r, e = env) => { const data = {}; const res = await MW.onRequest({ request: r, env: e, data, next: async () => new Response('APP', { headers: { 'content-type': 'text/html' } }) }); return { res, data }; };
 const login = async (email, passcode, ip) => call(SI.onRequestPost, await req('POST', '/signin/api', { body: { action: 'login', email, passcode }, ip }));
-const redeem = async (invite, passcode) => call(SI.onRequestPost, await req('POST', '/signin/api', { body: { action: 'redeem', invite, passcode } }));
+const redeem = async invite => call(SI.onRequestPost, await req('POST', '/signin/api', { body: { action: 'redeem', invite } }));
+const SS = await import('../session.js');
 
 // ---- The owner comes in through /sso (Google / email code) ----
 let res = await SSO.onRequestGet({ request: await req('GET', '/sso?next=/%23settings'), env });
@@ -101,10 +102,10 @@ eq([res.status, res.headers.get('location')], [302, '/'], '/sso never sends you 
 res = await SSO.onRequestGet({ request: await req('GET', '/sso?next=/%23settings', { tok: await token({ email: 'boss@example.com' }) }), env });
 eq(res.headers.get('location'), '/#settings', '/sso goes on to next');
 const sc = res.headers.get('set-cookie');
-ok(/^__Host-be_s=/.test(sc) && /HttpOnly/.test(sc) && /Secure/.test(sc) && /SameSite=Lax/.test(sc) && /Path=\//.test(sc) && /Max-Age=31536000/.test(sc), 'cookie: HttpOnly, Secure, Lax, 1 year');
+ok(/^__Host-be_s=/.test(sc) && /HttpOnly/.test(sc) && /Secure/.test(sc) && /SameSite=Lax/.test(sc) && /Path=\//.test(sc) && /Max-Age=7776000/.test(sc), 'cookie: HttpOnly, Secure, Lax, 90 days');
 jar['boss@example.com'] = cookieOf(res);
 eq((await call(Me.onRequestGet, await req('GET', '/api/me', { as: 'boss@example.com' }))).body,
-  { email: 'boss@example.com', role: 'admin', name: '', hasPasscode: false, googleUsersUrl: 'https://console.example/users' }, 'owner signed in');
+  { email: 'boss@example.com', role: 'admin', name: '', hasPasscode: false, passkeys: 0, googleUsersUrl: 'https://console.example/users' }, 'owner signed in');
 
 // ---- The guard on every request ----
 let m = await mw(await req('GET', '/', { accept: 'text/html' }));
@@ -142,9 +143,26 @@ m = await mw(await req('GET', '/app.js', { as: 'boss@example.com' }), { ...env, 
 eq(m.res.status, 503, 'no secret → closed, not open');
 const old = await S.makeCookie(env, 'boss@example.com', (await S.readCreds(env, 'boss@example.com')).sv);
 const oldBody = JSON.parse(Buffer.from(old.split('=')[1].split(';')[0].split('.')[0], 'base64url'));
-ok(oldBody.x > Date.now() / 1000 + 364 * 86400, 'cookie lasts a year');
+ok(oldBody.x > Date.now() / 1000 + 89 * 86400 && oldBody.x < Date.now() / 1000 + 91 * 86400, 'cookie lasts 90 days');
+{ // a year-long cookie from before is cut down to 90 days the next time it is used
+  const realNow = Date.now; Date.now = () => realNow() + 275 * 864e5;
+  const yearOld = await S.makeCookie(env, 'boss@example.com', (await S.readCreds(env, 'boss@example.com')).sv);
+  Date.now = realNow;
+  m = await mw(await req('GET', '/', { cookie: yearOld.split(';')[0], accept: 'text/html' }));
+  ok(m.res.status === 200 && /Max-Age=7776000/.test(m.res.headers.get('set-cookie') || ''), 'old year-long cookie renewed as 90 days');
+  m = await mw(await req('GET', '/', { as: 'boss@example.com', accept: 'text/html' }));
+  ok(!m.res.headers.get('set-cookie'), 'a fresh cookie is not renewed on every visit');
+}
 
-// ---- Admin adds a reader: invite link → passcode ----
+m = await mw(await req('GET', '/signin/', { accept: 'text/html' }));
+{ const h = m.res.headers;
+  ok(/default-src 'self'/.test(h.get('content-security-policy') || '') && /frame-ancestors 'none'/.test(h.get('content-security-policy')) && !/unsafe-eval'/.test(h.get('content-security-policy').replace("'wasm-unsafe-eval'", '')),
+    'CSP on open pages: own files only, no eval');
+  ok(h.get('strict-transport-security') && h.get('x-frame-options') === 'DENY' && h.get('x-content-type-options') === 'nosniff' && /microphone=\(\)/.test(h.get('permissions-policy')), 'HSTS, frames, sniffing, permissions'); }
+m = await mw(await req('GET', '/', { as: 'boss@example.com', accept: 'text/html' }));
+ok(/default-src 'self'/.test(m.res.headers.get('content-security-policy') || ''), 'CSP on the app too');
+
+// ---- Admin adds a reader: the private link signs them in ----
 eq((await call(P.onRequestGet, await req('GET', '/api/admin/people', { as: 'boss@example.com' }))).body, { people: [], requests: [], fixed: ['boss@example.com'] }, 'empty list');
 eq((await call(P.onRequestPost, await req('POST', '/api/admin/people', { as: 'boss@example.com', body: { email: 'noname@example.com' } }))).body.error, 'name-needed', 'name required');
 let r = await call(P.onRequestPost, await req('POST', '/api/admin/people', { as: 'boss@example.com', body: { email: ' Reader@Example.com ', name: ' Ann  Reader ', role: 'reader' } }));
@@ -158,17 +176,18 @@ ok(cfCalls.every(c => c.auth === 'Bearer tok'), 'token sent only as a header');
 eq((await call(P.onRequestGet, await req('GET', '/api/admin/people', { as: 'boss@example.com' }))).body.invite, undefined, 'invite only shown once');
 
 eq((await call(SI.onRequestPost, await req('POST', '/signin/api', { body: { action: 'invite', invite: inv1.token } }))).body,
-  { email: 'reader@example.com', name: 'Ann Reader', reset: false }, 'invite link says who it is for');
+  { email: 'reader@example.com', name: 'Ann Reader' }, 'invite link says who it is for');
 eq((await call(SI.onRequestPost, await req('POST', '/signin/api', { body: { action: 'invite', invite: 'x'.repeat(32) } }))).status, 404, 'made-up invite refused');
-eq((await redeem(inv1.token, '12345')).body.error, 'passcode-short', 'passcode at least 6');
 eq((await call(SI.onRequestPost, await req('POST', '/signin/api', { body: { action: 'redeem', invite: inv1.token, passcode: 'fox-lantern' }, origin: 'https://evil.example' }))).status, 403, 'redeem cross-site refused');
-r = await redeem(inv1.token, 'fox-lantern');
-eq(r.status, 200, 'passcode chosen');
+r = await redeem(inv1.token);
+eq(r.status, 200, 'the link signs the reader in, no passcode');
 jar['reader@example.com'] = cookieOf(r.res);
+ok(R2.peek().people[0].linkUsed && !R2.peek().people[0].pass, 'admin sees the link used, no passcode');
+await SS.setPasscode(env, 'reader@example.com', 'fox-lantern');   // an older account that chose a passcode before links
 ok(!R2.raw().includes('fox-lantern'), 'passcode never stored as typed');
-eq((await redeem(inv1.token, 'again-123')).status, 404, 'invite works only once');
+eq((await redeem(inv1.token)).status, 404, 'invite works only once');
 eq((await call(Me.onRequestGet, await req('GET', '/api/me', { as: 'reader@example.com' }))).body,
-  { email: 'reader@example.com', role: 'reader', name: 'Ann Reader', hasPasscode: true }, 'reader signed in, no admin link');
+  { email: 'reader@example.com', role: 'reader', name: 'Ann Reader', hasPasscode: true, passkeys: 0 }, 'reader signed in, no admin link');
 eq(R2.peek().people[0].pass, true, 'admin sees passcode set');
 ok(!('inviteUntil' in R2.peek().people[0]), 'invite mark cleared');
 eq((await call(P.onRequestGet, await req('GET', '/api/admin/people', { as: 'reader@example.com' }))).status, 403, 'reader cannot list');
@@ -191,34 +210,77 @@ eq((await login('reader@example.com', 'fox-lantern', '6.6.6.6')).body.error, 'lo
 eq((await login('reader@example.com', 'fox-lantern', '7.7.7.7')).status, 200, 'other addresses unaffected');
 
 // ---- Change own passcode; owner sets one too ----
-eq((await call(PC.onRequestPost, await req('POST', '/api/passcode', { body: { passcode: 'abc' }, as: 'reader@example.com' }))).body.error, 'passcode-short', 'own passcode: 6+');
-eq((await call(PC.onRequestPost, await req('POST', '/api/passcode', { body: { passcode: 'new-passcode' } }))).status, 401, 'signed out cannot set');
-eq((await call(PC.onRequestPost, await req('POST', '/api/passcode', { body: { passcode: 'new-passcode' }, as: 'reader@example.com', origin: 'https://evil.example' }))).status, 403, 'cross-site refused');
-eq((await call(PC.onRequestPost, await req('POST', '/api/passcode', { body: { passcode: 'new-passcode' }, as: 'reader@example.com' }))).status, 200, 'own passcode changed');
-eq((await call(Me.onRequestGet, await req('GET', '/api/me', { as: 'reader@example.com' }))).status, 200, 'this device stays signed in');
-eq((await login('reader@example.com', 'fox-lantern', '8.8.8.8')).status, 401, 'old passcode stops working');
-eq((await login('reader@example.com', 'new-passcode', '8.8.8.8')).status, 200, 'new passcode works');
-await call(PC.onRequestPost, await req('POST', '/api/passcode', { body: { passcode: '小狐狸的灯笼' }, as: 'boss@example.com' }));
-eq((await login('boss@example.com', '小狐狸的灯笼', '8.8.8.8')).status, 200, 'owner: passcode as well as Google (any script)');
+const setPc = async (passcode, as, extra = {}) => call(PC.onRequestPost, await req('POST', '/api/passcode', { body: { passcode }, as, ...extra }));
+eq((await setPc('new-passcode', 'reader@example.com')).status, 403, 'readers do not choose passcodes (link + passkey)');
+eq((await setPc('new-passcode')).status, 401, 'signed out cannot set');
+eq((await setPc('new-passcode', 'boss@example.com', { origin: 'https://evil.example' })).status, 403, 'cross-site refused');
+eq((await setPc('abcdefg', 'boss@example.com')).body.error, 'passcode-short', 'admin passcode: 8+');
+eq((await setPc('Password1', 'boss@example.com')).body.error, 'passcode-weak', 'common passcode refused');
+eq((await setPc('aaaaaaaaaa', 'boss@example.com')).body.error, 'passcode-weak', 'one repeated letter refused');
+eq((await setPc('boss-first-1', 'boss@example.com')).status, 200, 'admin passcode set');
+eq((await setPc('new-passcode', 'boss@example.com')).status, 200, 'admin passcode changed');
+eq((await call(Me.onRequestGet, await req('GET', '/api/me', { as: 'boss@example.com' }))).status, 200, 'this device stays signed in');
+eq((await login('boss@example.com', 'boss-first-1', '8.8.8.8')).status, 401, 'old passcode stops working');
+eq((await login('boss@example.com', 'new-passcode', '8.8.8.8')).status, 200, 'new passcode works');
+eq((await login('reader@example.com', 'fox-lantern', '8.8.8.8')).status, 200, 'an older reader passcode still signs in');
+await setPc('小狐狸的灯笼和月亮', 'boss@example.com');
+eq((await login('boss@example.com', '小狐狸的灯笼和月亮', '8.8.8.8')).status, 200, 'owner: passcode as well as Google (any script)');
 eq((await call(Me.onRequestGet, await req('GET', '/api/me', { as: 'boss@example.com' }))).body.hasPasscode, true, 'owner shows passcode set');
 
-// ---- Forgotten passcode: new invite link ----
+// ---- New device or lost passkey: a new link ----
 const readerCookieBefore = jar['reader@example.com'];
 r = await call(I.onRequestPost, await req('POST', '/api/admin/invite', { as: 'boss@example.com', body: { email: 'reader@example.com' } }));
 const inv2 = r.body.invite;
 ok(inv2.token && inv2.token !== inv1.token && inv2.name === 'Ann Reader', 'new link made');
-eq((await call(SI.onRequestPost, await req('POST', '/signin/api', { body: { action: 'invite', invite: inv2.token } }))).body.reset, true, 'link knows it is a reset');
 const inv3 = (await call(I.onRequestPost, await req('POST', '/api/admin/invite', { as: 'boss@example.com', body: { email: 'reader@example.com' } }))).body.invite;
-eq((await redeem(inv2.token, 'reset-passcode')).status, 404, 'older link stops when a newer one is made');
+eq((await redeem(inv2.token)).status, 404, 'older link stops when a newer one is made');
 eq((await call(Me.onRequestGet, await req('GET', '/api/me', { cookie: readerCookieBefore }))).status, 200, 'making a link alone signs nobody out');
-r = await redeem(inv3.token, 'reset-passcode');
-eq(r.status, 200, 'reset done');
-eq((await call(Me.onRequestGet, await req('GET', '/api/me', { cookie: readerCookieBefore }))).status, 401, 'reset signs other devices out');
+r = await redeem(inv3.token);
+eq(r.status, 200, 'new link signs in');
+eq((await call(Me.onRequestGet, await req('GET', '/api/me', { cookie: readerCookieBefore }))).status, 200, 'a new device does not sign the old one out');
 jar['reader@example.com'] = cookieOf(r.res);
 eq((await call(Me.onRequestGet, await req('GET', '/api/me', { as: 'reader@example.com' }))).status, 200, 'this device signed in');
 eq((await call(I.onRequestPost, await req('POST', '/api/admin/invite', { as: 'boss@example.com', body: { email: 'stranger@example.com' } }))).status, 404, 'no invites for people not on the list');
 const bossInv = (await call(I.onRequestPost, await req('POST', '/api/admin/invite', { as: 'boss@example.com', body: { email: 'boss@example.com' } }))).body.invite;
 ok(bossInv?.token, 'owner can make a link for herself (new device without Google)');
+
+// ---- Passkeys: save one after the link, then sign in with it ----
+const PK = await import('../../functions/api/passkey.js');
+const { authenticator } = await import('./fake-authenticator.mjs');
+const { b64u } = await import('../webauthn.js');
+const host = new URL(ORIGIN).hostname, phone = await authenticator('ec', { rp: host, origin: ORIGIN });
+const pkPost = async (body, as, extra = {}) => call(PK.onRequestPost, await req('POST', '/api/passkey', { body, as, ...extra }));
+const sOpts = async () => call(SI.onRequestPost, await req('POST', '/signin/api', { body: { action: 'pk-begin' } }));
+const pkLogin = async (resp, ip) => call(SI.onRequestPost, await req('POST', '/signin/api', { body: { action: 'pk-login', id: b64u(phone.id), ...resp }, ip }));
+eq((await pkPost({ action: 'begin' })).status, 401, 'signed out cannot save a passkey');
+r = await pkPost({ action: 'begin' }, 'reader@example.com');
+ok(r.status === 200 && r.body.rp.id === host && r.body.user.name === 'reader@example.com' && r.body.user.displayName === 'Ann Reader'
+  && /^[A-Za-z0-9_-]{22}$/.test(r.body.user.id) && !r.body.user.id.includes('reader'), 'begin: this site, an opaque user id, the name');
+let made = await phone.create(r.body.challenge);
+eq((await pkPost({ action: 'finish', ...made }, 'helper@example.com')).status, 401, 'another person cannot finish my passkey');
+r = await pkPost({ action: 'begin' }, 'reader@example.com'); made = await phone.create(r.body.challenge);
+r = await pkPost({ action: 'finish', ...made }, 'reader@example.com');
+eq([r.status, r.body.passkeys], [200, 1], 'passkey saved');
+eq((await pkPost({ action: 'finish', ...made }, 'reader@example.com')).body.error, 'passkey-expired', 'a challenge works once');
+ok(R2.peek().people.find(p => p.email === 'reader@example.com').passkey === true, 'admin sees a passkey saved');
+eq((await call(Me.onRequestGet, await req('GET', '/api/me', { as: 'reader@example.com' }))).body.passkeys, 1, 'me shows 1 passkey');
+eq((await pkPost({ action: 'begin' }, 'reader@example.com')).body.exclude, [b64u(phone.id)], 'begin lists saved ones so the phone does not save twice');
+r = await sOpts(); ok(r.status === 200 && r.body.rpId === host && /^[A-Za-z0-9_-]{43}$/.test(r.body.challenge), 'sign-in options');
+const signedResp = await phone.get(r.body.challenge);
+r = await pkLogin(signedResp);
+ok(r.status === 200 && /^__Host-be_s=/.test(r.res.headers.get('set-cookie') || ''), 'passkey signs in');
+eq((await call(Me.onRequestGet, await req('GET', '/api/me', { cookie: cookieOf(r.res) }))).body.email, 'reader@example.com', 'as the right person');
+eq((await pkLogin(signedResp)).body.error, 'passkey-expired', 'the same answer cannot be used twice');
+eq((await pkLogin(await phone.get((await sOpts()).body.challenge, { tamper: true }))).body.error, 'passkey-bad', 'a changed signature is refused');
+eq((await call(SI.onRequestPost, await req('POST', '/signin/api', { body: { action: 'pk-login', id: 'A'.repeat(30), ...(await phone.get((await sOpts()).body.challenge)) } }))).body.error, 'passkey-unknown', 'an unknown passkey is refused');
+const evil = await authenticator('ec', { rp: 'evil.example', origin: 'https://evil.example' });
+eq((await pkLogin(await evil.get((await sOpts()).body.challenge))).body.error, 'passkey-bad', 'a key for another site is refused');
+for (let i = 0; i < 20; i++) await pkLogin(await phone.get((await sOpts()).body.challenge, { tamper: true }), '5.5.5.5');
+eq((await call(SI.onRequestPost, await req('POST', '/signin/api', { body: { action: 'pk-begin' }, ip: '5.5.5.5' }))).body.error, 'locked', '20 failed passkey tries lock that address');
+eq((await pkLogin(await phone.get((await sOpts()).body.challenge))).status, 200, 'other addresses unaffected');
+const pkIndex = R2.keys().filter(k => k.startsWith('system/passkeys/'));
+eq(pkIndex.length, 1, 'one passkey index entry');
+ok(!R2.raw().includes('"d":'), 'no private key anywhere in the store');
 
 // ---- Admin guards ----
 eq((await call(P.onRequestPost, await req('POST', '/api/admin/people', { as: 'boss@example.com', body: { email: 'x@example.com' }, origin: 'https://evil.example' }))).status, 403, 'other origin refused');
@@ -230,7 +292,7 @@ eq((await call(P.onRequestPost, await req('POST', '/api/admin/people', { as: 'bo
 
 // Second admin
 r = await call(P.onRequestPost, await req('POST', '/api/admin/people', { as: 'boss@example.com', body: { name: 'Some One', email: 'helper@example.com', role: 'admin' } }));
-jar['helper@example.com'] = cookieOf((await redeem(r.body.invite.token, 'helper-pass')).res);
+jar['helper@example.com'] = cookieOf((await redeem(r.body.invite.token)).res);
 r = await call(P.onRequestPost, await req('POST', '/api/admin/people', { as: 'helper@example.com', body: { name: 'Ann R.', email: 'reader@example.com', role: 'reader' } }));
 eq([r.status, r.body.invite], [200, undefined], 'change a person: no new invite');
 eq([R2.peek().people.find(p => p.email === 'reader@example.com').name, R2.peek().people.find(p => p.email === 'reader@example.com').pass], ['Ann R.', true], 'change keeps passcode mark');
@@ -252,7 +314,9 @@ ok(cfCalls.some(c => c.u.endsWith('/revoke_user') && c.body.email === 'reader@ex
 eq((await call(Me.onRequestGet, await req('GET', '/api/me', { as: 'reader@example.com' }))).status, 401, 'removed reader out of the API at once');
 m = await mw(await req('GET', '/', { as: 'reader@example.com', accept: 'text/html' }));
 eq(m.res.status, 302, 'removed reader cannot load the app');
-eq((await login('reader@example.com', 'reset-passcode', '9.9.9.9')).status, 401, 'removed reader cannot sign in');
+eq((await login('reader@example.com', 'fox-lantern', '9.9.9.9')).status, 401, 'removed reader cannot sign in');
+ok(!R2.keys().some(k => k.startsWith('system/passkeys/')), 'removed reader: passkey index gone');
+eq((await pkLogin(await phone.get((await sOpts()).body.challenge), '9.9.9.9')).body.error, 'passkey-unknown', 'removed reader: passkey no longer signs in');
 ok(!R2.keys().some(k => k.startsWith('system/invites/')) || true, 'invites tidy');
 r = await call(P.onRequestPost, await req('POST', '/api/admin/people', { as: 'boss@example.com', body: { name: 'Ann Reader', email: 'reader@example.com' } }));
 eq((await call(Me.onRequestGet, await req('GET', '/api/me', { as: 'reader@example.com' }))).status, 401, 'added again: old cookies stay dead');
@@ -294,5 +358,15 @@ for (let i = 0; i < 5; i++) await join({ name: 'P' + i, email: `same${i}@example
 eq((await R2.get('system/requests.json').then(o => o.json())).requests.length, 3, 'at most 3 waiting from one address');
 for (let i = 0; i < 25; i++) await join({ name: 'P' + i, email: `p${i}@example.com` }, { ip: `5.5.5.${i}` });
 eq((await R2.get('system/requests.json').then(o => o.json())).requests.length, 20, 'at most 20 waiting');
+await join({ name: 'Mallory', email: 'p0@example.com', note: 'changed' }, { ip: '6.6.6.7' });
+eq((await R2.get('system/requests.json').then(o => o.json())).requests.find(x => x.email === 'p0@example.com').name, 'P0', 'another address cannot rewrite a waiting request');
+await join({ name: 'P0 Lee', email: 'p0@example.com' }, { ip: '5.5.5.0' });
+eq((await R2.get('system/requests.json').then(o => o.json())).requests.find(x => x.email === 'p0@example.com').name, 'P0 Lee', 'the same address can');
+{ const d = await R2.get('system/requests.json').then(o => o.json());
+  d.requests = d.requests.map((x, i) => i < 5 ? { ...x, at: new Date(Date.now() - 31 * 864e5).toISOString(), changedAt: undefined } : x);
+  await R2.put('system/requests.json', JSON.stringify(d)); }
+eq((await call(P.onRequestGet, await req('GET', '/api/admin/people', { as: 'boss@example.com' }))).body.requests.length, 15, 'requests older than 30 days drop out');
+eq((await join({ name: 'Late', email: 'late@example.com' }, { ip: '7.7.7.70' })).body, { status: 'waiting' }, 'so a full queue makes room again');
+eq((await R2.get('system/requests.json').then(o => o.json())).requests.length, 16, 'old ones leave the store on the next write');
 
 console.log(`sign-in + people API: ${pass} checks passed`);
