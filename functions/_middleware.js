@@ -2,6 +2,7 @@
 // else only reaches the sign-in page, the ask-to-join page and /sso (Google / email code via Cloudflare Access).
 // Pages and /api calls check that the person is still on the list; plain files (scripts, pictures) check the cookie only.
 import { HttpError, json, errorResponse } from '../server/access.js';
+import { HEADERS } from '../server/headers.js';
 import { readCookie, sessionUser, makeCookie, clearCookie, hasCookie, SESSION_DAYS } from '../server/session.js';
 
 const OPEN = [/^\/signin(\/|$)/, /^\/join(\/|$)/, /^\/sso\/?$/, /^\/signout\/?$/, /^\/404\.html$/];
@@ -9,9 +10,7 @@ const REFRESH_AFTER_S = 30 * 86400;          // a cookie in use is renewed once 
 
 function harden(res) {
   const r = new Response(res.body, res);
-  r.headers.set('x-frame-options', 'DENY');
-  r.headers.set('referrer-policy', 'same-origin');
-  r.headers.set('x-content-type-options', 'nosniff');
+  for (const [k, v] of Object.entries(HEADERS)) r.headers.set(k, v);
   return r;
 }
 const wantsPage = (request, url) => request.method === 'GET' && (
@@ -31,7 +30,8 @@ export async function onRequest(ctx) {
     const me = await sessionUser(request, env);
     ctx.data.me = me;
     const res = harden(await next());
-    if (me.session.x - Date.now() / 1000 < (SESSION_DAYS * 86400) - REFRESH_AFTER_S) res.headers.append('set-cookie', await makeCookie(env, me.email, me.session.v));
+    const left = me.session.x - Date.now() / 1000;          // renewed monthly; a year-long cookie from before v0.9.0 is cut to 90 days
+    if (left < (SESSION_DAYS * 86400) - REFRESH_AFTER_S || left > (SESSION_DAYS + 1) * 86400) res.headers.append('set-cookie', await makeCookie(env, me.email, me.session.v));
     if (page) res.headers.set('cache-control', 'private, no-cache');
     return res;
   } catch (e) {

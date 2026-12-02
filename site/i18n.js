@@ -642,6 +642,63 @@ const PASS_TRANSLATIONS = {
 };
 for (const code of Object.keys(UI)) Object.assign(UI[code], PASS_EN, PASS_TRANSLATIONS[code] || {});
 
+// v0.9.0: the private link signs the person in; they save a passkey for next time. Passcodes are for admins (8+).
+const PASSKEY_EN = {
+  pkHave: 'You have a passkey. A device with it signs in without a link.', pkNone: 'No passkey yet. Save one so this device signs in without a link next time.',
+  pkSaveHere: 'Save a passkey on this device', pkSavedT: 'Passkey saved', pkAlready: 'This device already has your passkey',
+  pkNoBrowser: 'This browser cannot save a passkey. If you are signed out, ask the owner for a new link.',
+  chipPasskey: 'Passkey saved', chipLinkUsed: 'Signed in by link, no passkey', chipNoSign: 'Not signed in yet',
+  inviteHelp: 'Send this link only to {name}, for example by WhatsApp, WeChat or a text message. It signs them in once, with their name; then they can save a passkey. Making a new link cancels the old one.',
+  inviteShareText: 'Your link to Book Editor, {name}. Open it to read your books:',
+  newPassL: 'New passcode (at least 8 characters)', err_passcode_short: 'Use at least 8 characters.', err_passcode_weak: 'That passcode is too easy to guess. Try a few words together.',
+  err_passkey_bad: 'The passkey did not work. Please try again.', err_passkey_expired: 'That took too long. Please try again.', err_too_many_passkeys: 'You have 10 passkeys already.',
+};
+const PASSKEY_TRANSLATIONS = {
+  zh: { pkHave: '你已有通行密钥。存有它的设备不用链接就能登录。', pkNone: '还没有通行密钥。保存一个，下次这台设备不用链接就能登录。',
+    pkSaveHere: '在这台设备上保存通行密钥', pkSavedT: '通行密钥已保存', pkAlready: '这台设备已经有你的通行密钥', pkNoBrowser: '这个浏览器不能保存通行密钥。如果退出了登录，请所有者再发一个新链接。',
+    chipPasskey: '已存通行密钥', chipLinkUsed: '已用链接登录，没有通行密钥', chipNoSign: '还没登录过',
+    inviteHelp: '只把这个链接发给 {name}，例如用微信、WhatsApp 或短信。它会以对方的名字登录一次，然后对方可以保存通行密钥。生成新链接后，旧链接就失效。',
+    inviteShareText: '{name}，这是你的 Book Editor 链接。打开它就能读你的书：', newPassL: '新密码（至少 8 个字符）', err_passcode_short: '至少 8 个字符。',
+    err_passcode_weak: '这个密码太容易猜到了。试试把几个词连在一起。', err_passkey_bad: '通行密钥没有成功。请再试一次。', err_passkey_expired: '时间太久了。请再试一次。', err_too_many_passkeys: '你已经有 10 个通行密钥了。' },
+  pl: { pkHave: 'Masz klucz dostępu. Urządzenie z nim loguje się bez linku.', pkNone: 'Nie masz jeszcze klucza dostępu. Zapisz go, a to urządzenie zaloguje się następnym razem bez linku.',
+    pkSaveHere: 'Zapisz klucz dostępu na tym urządzeniu', pkSavedT: 'Zapisano klucz dostępu', pkAlready: 'To urządzenie ma już twój klucz dostępu', pkNoBrowser: 'Ta przeglądarka nie zapisze klucza dostępu. Po wylogowaniu poproś właścicielkę o nowy link.',
+    chipPasskey: 'Klucz zapisany', chipLinkUsed: 'Zalogowano linkiem, bez klucza', chipNoSign: 'Jeszcze się nie logował(a)',
+    inviteHelp: 'Wyślij ten link tylko tej osobie ({name}), np. przez WhatsApp, WeChat lub SMS. Zaloguje ją raz, z jej imieniem; potem może zapisać klucz dostępu. Nowy link unieważnia stary.',
+    inviteShareText: '{name}, to twój link do Book Editor. Otwórz go, żeby czytać swoje książki:', newPassL: 'Nowe hasło (co najmniej 8 znaków)', err_passcode_short: 'Użyj co najmniej 8 znaków.',
+    err_passcode_weak: 'To hasło łatwo zgadnąć. Spróbuj kilku słów razem.', err_passkey_bad: 'Klucz dostępu nie zadziałał. Spróbuj ponownie.', err_passkey_expired: 'To trwało za długo. Spróbuj ponownie.', err_too_many_passkeys: 'Masz już 10 kluczy dostępu.' },
+  fr: { pkHave: 'Vous avez une clé d’accès. Un appareil qui l’a se connecte sans lien.', pkNone: 'Pas encore de clé d’accès. Enregistrez-en une pour que cet appareil se connecte sans lien la prochaine fois.',
+    pkSaveHere: 'Enregistrer une clé d’accès sur cet appareil', pkSavedT: 'Clé d’accès enregistrée', pkAlready: 'Cet appareil a déjà votre clé d’accès', pkNoBrowser: 'Ce navigateur ne peut pas enregistrer de clé d’accès. Si vous êtes déconnecté, demandez un nouveau lien.',
+    chipPasskey: 'Clé d’accès enregistrée', chipLinkUsed: 'Connecté par lien, sans clé', chipNoSign: 'Pas encore connecté',
+    inviteHelp: 'Envoyez ce lien seulement à {name}, par exemple par WhatsApp, WeChat ou SMS. Il connecte la personne une fois, avec son nom ; ensuite elle peut enregistrer une clé d’accès. Un nouveau lien annule l’ancien.',
+    inviteShareText: '{name}, voici votre lien vers Book Editor. Ouvrez-le pour lire vos livres :', newPassL: 'Nouveau code (au moins 8 caractères)', err_passcode_short: 'Au moins 8 caractères.',
+    err_passcode_weak: 'Ce code est trop facile à deviner. Essayez plusieurs mots ensemble.', err_passkey_bad: 'La clé d’accès n’a pas marché. Réessayez.', err_passkey_expired: 'Cela a pris trop de temps. Réessayez.', err_too_many_passkeys: 'Vous avez déjà 10 clés d’accès.' },
+  de: { pkHave: 'Du hast einen Passkey. Ein Gerät damit meldet sich ohne Link an.', pkNone: 'Noch kein Passkey. Sichere einen, dann meldet sich dieses Gerät nächstes Mal ohne Link an.',
+    pkSaveHere: 'Passkey auf diesem Gerät sichern', pkSavedT: 'Passkey gesichert', pkAlready: 'Dieses Gerät hat deinen Passkey schon', pkNoBrowser: 'Dieser Browser kann keinen Passkey sichern. Wenn du abgemeldet bist, bitte um einen neuen Link.',
+    chipPasskey: 'Passkey gesichert', chipLinkUsed: 'Per Link angemeldet, kein Passkey', chipNoSign: 'Noch nie angemeldet',
+    inviteHelp: 'Schick diesen Link nur an {name}, z. B. per WhatsApp, WeChat oder SMS. Er meldet die Person einmal mit ihrem Namen an; dann kann sie einen Passkey sichern. Ein neuer Link macht den alten ungültig.',
+    inviteShareText: '{name}, hier ist dein Link zu Book Editor. Öffne ihn, um deine Bücher zu lesen:', newPassL: 'Neues Passwort (mindestens 8 Zeichen)', err_passcode_short: 'Mindestens 8 Zeichen.',
+    err_passcode_weak: 'Dieses Passwort ist zu leicht zu erraten. Nimm ein paar Wörter zusammen.', err_passkey_bad: 'Der Passkey hat nicht geklappt. Bitte noch einmal.', err_passkey_expired: 'Das hat zu lange gedauert. Bitte noch einmal.', err_too_many_passkeys: 'Du hast schon 10 Passkeys.' },
+  es: { pkHave: 'Tienes una llave de acceso. Un dispositivo con ella entra sin enlace.', pkNone: 'Aún no tienes llave de acceso. Guarda una para que este dispositivo entre sin enlace la próxima vez.',
+    pkSaveHere: 'Guardar una llave de acceso en este dispositivo', pkSavedT: 'Llave de acceso guardada', pkAlready: 'Este dispositivo ya tiene tu llave de acceso', pkNoBrowser: 'Este navegador no puede guardar llaves de acceso. Si se cierra la sesión, pide un enlace nuevo.',
+    chipPasskey: 'Llave guardada', chipLinkUsed: 'Entró con enlace, sin llave', chipNoSign: 'Aún no ha entrado',
+    inviteHelp: 'Envía este enlace solo a {name}, por ejemplo por WhatsApp, WeChat o SMS. Le abre la sesión una vez, con su nombre; después puede guardar una llave de acceso. Un enlace nuevo anula el anterior.',
+    inviteShareText: '{name}, este es tu enlace a Book Editor. Ábrelo para leer tus libros:', newPassL: 'Contraseña nueva (al menos 8 caracteres)', err_passcode_short: 'Usa al menos 8 caracteres.',
+    err_passcode_weak: 'Esa contraseña es muy fácil de adivinar. Prueba varias palabras juntas.', err_passkey_bad: 'La llave de acceso no funcionó. Inténtalo de nuevo.', err_passkey_expired: 'Tardó demasiado. Inténtalo de nuevo.', err_too_many_passkeys: 'Ya tienes 10 llaves de acceso.' },
+  ja: { pkHave: 'パスキーがあります。パスキーのある端末はリンクなしでログインできます。', pkNone: 'まだパスキーがありません。保存すると、次からこの端末はリンクなしでログインできます。',
+    pkSaveHere: 'この端末にパスキーを保存', pkSavedT: 'パスキーを保存しました', pkAlready: 'この端末にはもうパスキーがあります', pkNoBrowser: 'このブラウザではパスキーを保存できません。ログアウトしたら、新しいリンクを頼んでください。',
+    chipPasskey: 'パスキーあり', chipLinkUsed: 'リンクでログイン・パスキーなし', chipNoSign: 'まだログインなし',
+    inviteHelp: 'このリンクは {name} さんだけに送ってください（WhatsApp、WeChat、SMS など）。その人の名前で 1 回ログインでき、そのあとパスキーを保存できます。新しいリンクを作ると古いリンクは使えなくなります。',
+    inviteShareText: '{name} さん、Book Editor へのリンクです。開くと本が読めます：', newPassL: '新しいパスコード（8 文字以上）', err_passcode_short: '8 文字以上にしてください。',
+    err_passcode_weak: 'そのパスコードは推測されやすいです。いくつかの言葉をつなげてみてください。', err_passkey_bad: 'パスキーがうまくいきませんでした。もう一度試してください。', err_passkey_expired: '時間がかかりすぎました。もう一度試してください。', err_too_many_passkeys: 'パスキーはもう 10 個あります。' },
+  ko: { pkHave: '패스키가 있어요. 패스키가 있는 기기는 링크 없이 로그인해요.', pkNone: '아직 패스키가 없어요. 저장하면 다음에는 이 기기가 링크 없이 로그인해요.',
+    pkSaveHere: '이 기기에 패스키 저장', pkSavedT: '패스키를 저장했어요', pkAlready: '이 기기에는 이미 패스키가 있어요', pkNoBrowser: '이 브라우저는 패스키를 저장할 수 없어요. 로그아웃되면 새 링크를 부탁하세요.',
+    chipPasskey: '패스키 있음', chipLinkUsed: '링크로 로그인, 패스키 없음', chipNoSign: '아직 로그인 안 함',
+    inviteHelp: '이 링크는 {name}님에게만 보내세요 (WhatsApp, WeChat, 문자 등). 그 사람 이름으로 한 번 로그인되고, 그다음 패스키를 저장할 수 있어요. 새 링크를 만들면 예전 링크는 쓸 수 없어요.',
+    inviteShareText: '{name}님, Book Editor 링크예요. 열면 책을 읽을 수 있어요:', newPassL: '새 비밀번호 (8자 이상)', err_passcode_short: '8자 이상 입력하세요.',
+    err_passcode_weak: '너무 쉽게 맞힐 수 있는 비밀번호예요. 단어 몇 개를 이어 보세요.', err_passkey_bad: '패스키가 잘 안 됐어요. 다시 해 보세요.', err_passkey_expired: '시간이 너무 오래 걸렸어요. 다시 해 보세요.', err_too_many_passkeys: '패스키가 이미 10개 있어요.' },
+};
+for (const code of Object.keys(UI)) Object.assign(UI[code], PASSKEY_EN, PASSKEY_TRANSLATIONS[code] || {});
+
 // Step 4.5: the private Library (who may see each book), Send back straight to the author's inbox, the admin's cards.
 const LIB_EN = {
   readOnlyChip: 'You can read this book', canReadOnly: 'You can read this book here. To change it, ask the owner to let you edit it.',
