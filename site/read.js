@@ -18,6 +18,7 @@ const ICON = {
   more: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>',
   dl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>',
   pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
+  toy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M2.5 9h19M12 9v11M12 9c-1.5-4-6-4.5-6-2s4 2 6 2c2 0 6 .5 6-2s-4.5-2-6 2"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   prev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
@@ -55,9 +56,10 @@ export function pickTheme(themes, date = new Date()) {
   }) || null;
 }
 
-/** The holiday scene. d = { T, esc, id, base, slots: { wide, tall } (themes/<id>/slots.json), books: [{ id, title, cover, at }] }.
+/** The holiday scene. d = { T, esc, id, base, slots: { wide, tall } (themes/<id>/slots.json), books: [{ id, title, cover, toy?, at }] }.
  *  One room picture per screen shape (tall at ≤ 600 px); every part is placed in % of it with --x/--y/--w/--h (wide) and
- *  --tx/--ty/--tw/--th (tall). A part only one shape has is hidden on the other. Books fill the shelf in the Library's order. */
+ *  --tx/--ty/--tw/--th (tall). A part only one shape has is hidden on the other. Books fill the shelf in the Library's order;
+ *  books with a toy (set by an admin) stand it on the floor spots, then the mantel; a toy opens its book like its cover. */
 export function sceneHtml(d) {
   const { T, esc, base, slots } = d, W = slots.wide || {}, H = slots.tall || {};
   const num = v => Number.isFinite(+v) ? +v : 0;
@@ -68,6 +70,11 @@ export function sceneHtml(d) {
     const b = d.books[i];
     return `<button ${at('sc-bk', w, t)} data-act="rd-open" data-k="${esc(b.id)}" data-at="${b.at ?? 0}" aria-label="${esc(b.title)}">${b.cover
       ? `<img src="${esc(b.cover)}" alt="" loading="lazy">` : `<span class="sc-plain"><span>${esc(b.title)}</span></span>`}</button>`;
+  }).join('');
+  const withToy = d.books.filter(b => b.toy);
+  const toys = pairs([...(W.toys || []), ...(W.mantel || [])], [...(H.toys || []), ...(H.mantel || [])]).slice(0, withToy.length).map(([w, t], i) => {
+    const b = withToy[i];
+    return `<button ${at('sc-toy', w, t)} data-act="rd-open" data-k="${esc(b.id)}" data-at="${b.at ?? 0}" aria-label="${esc(b.title)}"><img src="${esc(b.toy)}" alt="" loading="lazy"></button>`;
   }).join('');
   const lights = pairs(W.twinkles, H.twinkles).map(([w, t], i) => `<i ${at('sc-tw', w, t, `--d:${((i * 0.37) % 2.2).toFixed(2)}s`)}></i>`).join('');
   const tr = (s, k) => s ? `--${k}y:${num(s.y) - num(s.h)}%;--${k}h:${num(s.h)}%;` : '';
@@ -80,7 +87,7 @@ export function sceneHtml(d) {
     ${W.window || H.window ? `<i ${at('sc-snow', W.window, H.window)}></i>` : ''}
     ${lights}
     ${W.train || H.train ? `<img class="sc-train${W.train ? '' : ' sc-ot'}${H.train ? '' : ' sc-ow'}" src="${esc(base)}train.webp" alt="" style="${tr(W.train, '')}${tr(H.train, 't')}">` : ''}
-    ${books}
+    ${books}${toys}
     ${credits ? `<details class="sc-info"><summary aria-label="${esc(T('scInfo'))}" title="${esc(T('scInfo'))}">i</summary><ul>${credits}</ul></details>` : ''}
   </section>`;
 }

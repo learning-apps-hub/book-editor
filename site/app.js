@@ -42,7 +42,7 @@ const S = {
   shown: (() => { try { return JSON.parse(store.get('be.shown')) || {}; } catch { return {}; } })(),     // id -> [story languages]
   rsize: (() => { const n = parseInt(store.get('be.rsize'), 10); return n >= 0 && n < Read.SIZES.length ? n : Read.SIZE_DEFAULT; })(),
   rdMenu: null, rdSizeOpen: false, rdHintOff: {}, libPdf: null,     // libPdf: id of the Library book whose PDF is being made
-  theme: null,                                                 // { id, base, slots } while a holiday scene is on (loadTheme)
+  theme: null, toyBusy: null,                                  // { id, base, slots } while a holiday scene is on (loadTheme); toyBusy: book id
   route: { view: 'library' },
   shelf: null, folders: [], shelfError: null, covers: {},      // shelf: book records from this device
   adding: null,                                                // { id, n, m } while a book is copied in
@@ -277,8 +277,11 @@ function readHome() {
     // Download PDF for everyone (Owner 2 Dec 2026, audit v5 Q4: "Please separate these functions."); editing stays for editors.
     const menu = [{ act: 'lib-pdf', icon: 'dl', label: S.libPdf === b.id ? T('making') : T('dlPdf'), sub: T('dlPdfSub'), disabled: !!S.libPdf },
       ...(readOnlyBook(b.id) ? [] : [onShelf(b.id) ? { act: 'open-mine', label: T('onShelfOpen') }
-        : { act: 'add', label: S.adding?.id === b.id ? addingLabel() : T('addShelf'), sub: T('addSub'), disabled: !!S.adding }])];
-    return { id: b.id, title, cover: b.cover && S.libBase + b.cover, langs, isNew: Read.isNew(b, S.places), menu,
+        : { act: 'add', label: S.adding?.id === b.id ? addingLabel() : T('addShelf'), sub: T('addSub'), disabled: !!S.adding }]),
+      // The book's toy in the holiday scene: admins only, on the real Library (v0.12.0 B5, Owner 2 Dec: "a Nutcracker toy … in the background")
+      ...(S.acct?.role === 'admin' && !S.sample ? [{ act: 'toy-set', icon: 'toy', label: T(b.toy ? 'toyChange' : 'toySet'), sub: T('toySub'), disabled: !!S.toyBusy },
+        ...(b.toy ? [{ act: 'toy-remove', icon: 'close', label: T('toyRemove'), disabled: !!S.toyBusy }] : [])] : [])];
+    return { id: b.id, title, cover: b.cover && S.libBase + b.cover, toy: b.toy && S.libBase + b.toy, langs, isNew: Read.isNew(b, S.places), menu,
       at: p && p.at >= 1 && p.at <= p.m ? p.at : 0 };
   };
   const books = lib.map(view);
@@ -286,6 +289,19 @@ function readHome() {
   const scene = S.theme ? Read.sceneHtml({ T, esc, ...S.theme, books }) : '';
   return Read.homeHtml({ T, esc, name: S.acct && S.acct !== 'none' ? S.acct.name : '', books, menuFor: S.rdMenu, scene,
     keep: kb ? { ...k, title: kb.title, cover: kb.cover } : null, workshop: canWorkshop(), uiName: UI[S.ui].name, sample: S.sample ? T('sample') : '' });
+}
+// A Library book's toy in the holiday scene (admins): a PNG or WebP with a clear background, ≤ 2 MB; file null = take it away.
+async function setToy(id, file) {
+  if (file && (!/^image\/(png|webp)$/.test(file.type) || file.size > 2 * 1024 * 1024)) return toast(T('toyBad'));
+  S.toyBusy = id; render();
+  try {
+    if (file) {
+      const r = await fetch(`api/admin/books?${new URLSearchParams({ id, toy: '1' })}`, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': file.type }, body: file });
+      if (!r.ok) throw Object.assign(new Error(), { bad: r.status === 400 || r.status === 413 });
+    } else await api('POST', 'api/admin/books', { action: 'toy-remove', id });
+    S.toyBusy = null; S.rdMenu = null; toast(T(file ? 'toySaved' : 'toyGone'));
+    await loadLibrary();
+  } catch (e) { S.toyBusy = null; render(); toast(T(e.bad ? 'toyBad' : 'saveFail')); }
 }
 // The holiday scene (themes/themes.json, Owner 2 Dec 2026): the first theme whose dates cover today; none or any failure → the plain home.
 async function loadTheme() {
@@ -1413,6 +1429,12 @@ document.addEventListener('click', e => {
   }
   if (a === 'open-mine') return go(bookHash(k));
   if (a === 'lib-pdf') { S.rdMenu = null; return libPdf(k); }
+  if (a === 'toy-set') {
+    const input = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/png,image/webp' });
+    input.addEventListener('change', () => input.files[0] && setToy(k, input.files[0]));
+    return input.click();
+  }
+  if (a === 'toy-remove') return setToy(k, null);
   if (a === 'add') return addBook(k);
   if (a === 'retry-lib') return loadLibrary().then(onRoute);
   if (a === 'retry-book') { delete S.books[S.route.id]; return loadBook(S.route.id); }
