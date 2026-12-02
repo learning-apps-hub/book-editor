@@ -1375,7 +1375,13 @@ document.addEventListener('click', e => {
   if (a === 'p-remove-yes') return removePerson(S.pRemove);
   if (a === 'rd-open') return go(`read/${encodeURIComponent(k)}/${+b.dataset.at || 0}`);
   if (a === 'rd-go') return go(`read/${encodeURIComponent(S.route.id)}/${Math.max(0, +k)}`, true);
-  if (a === 'rd-menu') { S.rdMenu = S.rdMenu === k ? null : k; render(); return document.querySelector('.rd-menu [role="menuitem"]')?.focus(); }
+  if (a === 'rd-menu') {
+    S.rdMenu = S.rdMenu === k ? null : k; render();
+    const m = document.querySelector('.rd-menu');
+    // A narrow cover in the first column: the right-anchored menu would run past the left edge, so anchor it left instead.
+    if (m && m.getBoundingClientRect().left < 8) m.classList.add('rd-menu-l');
+    return m?.querySelector('[role="menuitem"]')?.focus();
+  }
   if (a === 'rd-aa') { S.rdSizeOpen = !S.rdSizeOpen; return render(); }
   if (a === 'rd-size') { S.rsize = Math.min(Read.SIZES.length - 1, Math.max(0, S.rsize + (+k))); store.set('be.rsize', String(S.rsize)); return render(); }
   if (a === 'rd-hint-yes' || a === 'rd-hint-no') {

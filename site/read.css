@@ -65,6 +65,7 @@ html.rdmode body {
 .rd-more svg { width: 1.3rem; height: 1.3rem; }
 .rd-menu { position: absolute; top: 3.4rem; right: .4rem; z-index: 3; background: var(--rd-card); border-radius: 1.2rem; padding: .4rem;
   width: max-content; max-width: min(18rem, calc(100vw - 2rem)); box-shadow: 0 12px 34px rgb(0 0 0 / .18); }
+@media (min-width: 601px) { .rd-menu.rd-menu-l { left: .4rem; right: auto; } }
 .rd-menu-t { display: none; margin: .2rem .8rem .6rem; font-family: var(--serif); font-weight: 600; font-size: 1.15rem; }
 .rd-menu button { display: flex; gap: .7rem; align-items: center; width: 100%; min-height: 3.2rem; padding: .5rem .8rem;
   border: 0; background: none; border-radius: .8rem; text-align: left; font-weight: 800; font-size: 1rem; }
