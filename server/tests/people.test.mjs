@@ -382,7 +382,12 @@ eq((await R2.get('system/requests.json').then(o => o.json())).requests.find(x =>
   d.requests = d.requests.map((x, i) => i < 5 ? { ...x, at: new Date(Date.now() - 31 * 864e5).toISOString(), changedAt: undefined } : x);
   await R2.put('system/requests.json', JSON.stringify(d)); }
 eq((await call(P.onRequestGet, await req('GET', '/api/admin/people', { as: 'boss@example.com' }))).body.requests.length, 15, 'requests older than 30 days drop out');
+eq((await R2.get('system/requests.json').then(o => o.json())).requests.length, 15, 'and leave the store when the admin opens People (keep-time)');
 eq((await join({ name: 'Late', email: 'late@example.com' }, { ip: '7.7.7.70' })).body, { status: 'waiting' }, 'so a full queue makes room again');
 eq((await R2.get('system/requests.json').then(o => o.json())).requests.length, 16, 'old ones leave the store on the next write');
 
+// The dev site (ACCESS_SYNC=off): never touches the live Access policy or live sessions.
+{ const A = await import('../access.js'), boom = async () => { throw new Error('must not call Cloudflare'); }, devEnv = { ...env, ACCESS_SYNC: 'off', CF_ACCESS_TOKEN: undefined };
+  eq(await A.syncPolicy(devEnv, [{ email: 'x@example.com' }], boom), 0, 'dev: no Access sync');
+  eq(await A.revokeUser(devEnv, 'x@example.com', boom), undefined, 'dev: no session revoke'); }
 console.log(`sign-in + people API: ${pass} checks passed`);

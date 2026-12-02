@@ -97,7 +97,7 @@ export const REQUEST_DAYS = 30;
 /** Waiting requests; ones older than REQUEST_DAYS drop out (and leave the store on the next write), so the queue can't stay full. */
 export async function readRequests(env) {
   const r = await readList(env, REQUESTS_KEY, 'requests'), cut = Date.now() - REQUEST_DAYS * 864e5;
-  return { ...r, requests: r.requests.filter(x => Date.parse(x.changedAt || x.at) > cut) };
+  return { ...r, requests: r.requests.filter(x => Date.parse(x.changedAt || x.at) > cut), stored: r.requests.length };
 }
 export async function writePeople(env, people, etag) {
   await writeList(env, PEOPLE_KEY, { format: 'book-editor-people', version: 1, people }, etag);
@@ -153,7 +153,11 @@ async function cf(env, fetcher, method, path, body) {
   return d.result;
 }
 
+// The dev site has its own store and People list (ACCESS_SYNC=off, no CF_ACCESS_TOKEN): it must never write the live site's
+// Access policy or end anyone's live sessions. There, sign-in is the private link, passkey or passcode only.
+export const accessSyncOff = env => String(env.ACCESS_SYNC || '').toLowerCase() === 'off';
 export async function syncPolicy(env, people, fetcher = fetch) {
+  if (accessSyncOff(env)) return 0;
   if (!env.ACCESS_POLICY_ID) throw new HttpError(503, 'sync-not-configured');
   const emails = [...new Set([...adminEmails(env), ...people.map(p => p.email)])].sort();
   if (!emails.length) throw new HttpError(400, 'empty');          // never leave the policy empty
@@ -169,6 +173,7 @@ export async function syncPolicy(env, people, fetcher = fetch) {
 
 /** Ends a removed person's Access sessions straight away (otherwise they last up to the session length). */
 export async function revokeUser(env, email, fetcher = fetch) {
+  if (accessSyncOff(env)) return;
   await cf(env, fetcher, 'POST', '/access/organizations/revoke_user', { email });
 }
 

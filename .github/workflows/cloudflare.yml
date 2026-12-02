@@ -2,8 +2,11 @@ name: Deploy to Cloudflare Pages
 
 # main -> production (book-editor-hub.pages.dev), dev -> preview (dev.book-editor-hub.pages.dev).
 # Both require sign-in: Book Editor's own passcode (functions/_middleware.js), or Google / email code via Cloudflare Access on /sso.
+# Tests run first on every push and pull request; nothing deploys unless they pass (audit F9).
 on:
   push:
+    branches: [main, dev]
+  pull_request:
     branches: [main, dev]
   workflow_dispatch:
 
@@ -11,11 +14,23 @@ permissions:
   contents: read
 
 concurrency:
-  group: cloudflare-pages-${{ github.ref_name }}
+  group: cloudflare-pages-${{ github.event_name }}-${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit tests (server + app)
+        run: for t in server/tests/*.test.mjs site/tests/*.test.mjs; do echo "== $t"; node "$t" || exit 1; done
+
   deploy:
+    needs: test
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
