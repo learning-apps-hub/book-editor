@@ -3,6 +3,7 @@
 // Pages and /api calls check that the person is still on the list; plain files (scripts, pictures) check the cookie only.
 import { HttpError, json, errorResponse } from '../server/access.js';
 import { HEADERS } from '../server/headers.js';
+import { alertFailure } from '../server/alert.js';
 import { readCookie, sessionUser, makeCookie, clearCookie, hasCookie, SESSION_DAYS } from '../server/session.js';
 
 const OPEN = [/^\/signin(\/|$)/, /^\/join(\/|$)/, /^\/sso\/?$/, /^\/signout\/?$/, /^\/404\.html$/];
@@ -18,8 +19,14 @@ const wantsPage = (request, url) => request.method === 'GET' && (
   || url.pathname.endsWith('/') || url.pathname.endsWith('.html'));
 
 export async function onRequest(ctx) {
+  const url = new URL(ctx.request.url);
+  const res = await guard(ctx, url);
+  alertFailure(ctx, url, res.status);                       // a 5xx anywhere → one push to the author (server/alert.js)
+  return res;
+}
+
+async function guard(ctx, url) {
   const { request, env, next } = ctx;
-  const url = new URL(request.url);
   if (OPEN.some(r => r.test(url.pathname))) return harden(await next());
   const page = wantsPage(request, url), full = page || url.pathname.startsWith('/api/');
   try {
