@@ -13,6 +13,17 @@ export const V_RE = /^v[0-9]{1,6}-[0-9]{14}-[a-z0-9]{6}$/;
 // Files a book may hold: its two JSON files and pictures under pictures/<type>/.
 export const PATH_RE = /^(book\.json|story\.json|pictures\/[a-z]{1,20}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(jpe?g|png|webp))$/;
 const TYPES = { json: 'application/json; charset=utf-8', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+// A book's optional toy for the holiday scene (v0.12.0): one picture with a clear background, kept beside its versions at
+// books/<id>/toy.<png|webp> so a new upload of the book keeps it. Set by an admin (⋯ → Put a toy in the room).
+export const TOY_RE = /^toy\.(png|webp)$/, MAX_TOY = 2 * 1024 * 1024;
+export const toyKey = (id, ext) => `books/${id}/toy.${ext}`;
+/** 'png' | 'webp' | null, from the file's first bytes (never from its name or the header the browser sent). */
+export function toyKind(buf) {
+  const b = new Uint8Array(buf.slice(0, 12)), s = (i, n) => String.fromCharCode(...b.slice(i, i + n));
+  if (b[0] === 0x89 && s(1, 3) === 'PNG') return 'png';
+  if (s(0, 4) === 'RIFF' && s(8, 4) === 'WEBP') return 'webp';
+  return null;
+}
 export const typeOf = path => TYPES[path.split('.').pop().toLowerCase()] || 'application/octet-stream';
 export const bookPrefix = (id, v) => `books/${id}/${v}/`;
 
@@ -47,7 +58,7 @@ export function libraryFor(me, books) {
       id: b.id, bookVersion: b.bookVersion, titles: b.titles, languages: b.languages,
       ...(b.languageNames && Object.keys(b.languageNames).length ? { languageNames: b.languageNames } : {}),
       ...(b.round ? { round: b.round } : {}),
-      ...(b.cover ? { cover: b.cover } : {}), shared: b.shared, bytes: b.bytes, can, ...bookPreset(me.preset, b),
+      ...(b.cover ? { cover: b.cover } : {}), ...(b.toy ? { toy: b.toy } : {}), shared: b.shared, bytes: b.bytes, can, ...bookPreset(me.preset, b),
     })),
   };
 }

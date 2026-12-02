@@ -225,6 +225,12 @@ Anywhere else (the made-up sample on a local copy, or when sending fails) the ch
 A book entry may also carry `languageNames`, copied from its `book.json`, so Library cards
 name typed-in languages too.
 
+Since v0.12.0 an entry may carry `toy` (`"<id>/toy.png?<stamp>"` or `.webp`): a picture with a clear background that
+an admin set for the book (⋯ → Put a toy in the room). While a holiday scene is on, the reader's home stands it in the
+room and tapping it opens the book. It is kept at `books/<id>/toy.<ext>` in R2, outside the book's versions, so a new
+upload of the book keeps it; only people who may see the book get it. Optional; `formatVersion` stays 1. The book
+file (§1) and the changes file (§2) do not change.
+
 ## Versions
 
 A reader that meets a `formatVersion` it does not know stops and says so. Adding new

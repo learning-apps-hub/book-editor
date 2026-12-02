@@ -67,5 +67,10 @@ eq(sc.includes('--y:84%;--h:9%;--ty:88%;--th:9%;'), true, 'train sits on the flo
 eq(sc.includes('<source media="(max-width: 600px)" srcset="themes/xmas/room-tall.webp"') && sc.includes('src="themes/xmas/room-wide.webp"'), true, 'tall picture at ≤ 600 px');
 eq(sc.includes('Pack by Ann, CC-BY-4.0 · <a href="https://example.com/pack"'), true, 'credits with the source link');
 eq(R.sceneHtml({ T: T2, esc, id: 'x', base: 'b/', slots: { wide: { credits: [{ title: 't', author: 'a', licence: 'l', source: 'javascript:x' }] } }, books: [] }).includes('<a '), false, 'only https source links');
+const scT = R.sceneHtml({ T: T2, esc, id: 'xmas', base: 'b/', slots: { wide: { toys: [{ x: 20, y: 68, w: 6, h: 15 }], mantel: [{ x: 31, y: 37, w: 3, h: 8 }] }, tall: { toys: [{ x: 39, y: 73, w: 18, h: 17 }] } },
+  books: [{ id: 'a', title: 'A' }, { id: 'n', title: 'Nut', toy: 'library/n/toy.png?1', at: 2 }, { id: 'm', title: 'Mouse', toy: 'library/m/toy.webp?2' }, { id: 'z', title: 'Z', toy: 'z.png' }] });
+eq((scT.match(/sc-toy/g) || []).length, 2, 'toys: floor spots then mantel; more toys than spots → the rest wait');
+eq(/class="sc-p sc-toy" style="--x:20%;[^"]*--tx:39%;[^"]*" data-act="rd-open" data-k="n" data-at="2" aria-label="Nut"><img src="library\/n\/toy.png\?1"/.test(scT), true, 'first toy on the floor, opens its book');
+eq(/class="sc-p sc-toy sc-ow" style="--x:31%;[^"]*" data-act="rd-open" data-k="m"/.test(scT), true, 'second on the mantel (wide only here)');
 eq(R.homeHtml({ T, esc, books: [], scene: '<section class="sc"></section>', keep: null, uiName: 'English' }).indexOf('class="sc"') > 0, true, 'home carries the scene');
 console.log(`read.test: ${n} passed`);
