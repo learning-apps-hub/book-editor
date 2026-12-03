@@ -236,3 +236,10 @@ mark.flash { outline-offset: 1px; }
 .vctags { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .35rem; }
 button.chip.vchip { min-height: 2.75rem; padding: 0 .9rem; border: 1px solid var(--line, #ddd); font: inherit; font-weight: 700; cursor: pointer; }
 .vcrow .pm b { overflow-wrap: anywhere; }
+
+/* Listen in Apple Books (v0.14.0 B7): the sheet from The End */
+.absheet p { margin: .4rem 0; }
+.absheet .abwhat { color: var(--muted); font-weight: 600; }
+.absheet .abnote { line-height: 1.45; }
+.absheet .sheetacts { margin-top: 1rem; }
+.absheet .abhow { margin: .75rem 0 0; text-align: center; line-height: 1.45; }
