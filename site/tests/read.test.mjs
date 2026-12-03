@@ -103,7 +103,7 @@ eq(/class="sc-p sc-toy sc-ow" style="--x:31%;[^"]*" data-act="rd-open" data-k="m
   eq(R.sceneHtml({ T: TG, esc, id: 'x', base: 't/', slots: gs, books: [] }).includes('gd-'), false, 'no guide data → no Santa');
   eq(R.GUIDE_STOPS.join(), 'shelf,read,lang,voice,more', 'the stops, in the order of the app\'s jobs');
 }
-eq(R.homeHtml({ T, esc, books: [], scene: '<section class="sc"></section>', keep: null, uiName: 'English' }).indexOf('class="sc"') > 0, true, 'home carries the scene');
+eq(R.homeHtml({ T, esc, books: [], scene: '<section class="sc-scene"></section>', keep: null, uiName: 'English' }).indexOf('class="sc-scene"') > 0, true, 'home carries the scene');
 // B8 record mode: chips with count + ring, the titles switch, underlined recorded words, a skipped title, the pill, Pause,
 // the long-book line, Apple Books on the record End page
 {
