@@ -89,6 +89,14 @@ export function takeFit(take, page, lang) {
   return take.n === pageSentences(page, lang, undefined, nt).length ? 'moved' : 'changed';
 }
 
+/** Where each sentence of a take starts, in seconds, on the page as it is now: the take's own titles rule picks the
+ *  sentences (a noTitle take has no title sentence). null when the words changed so much that the whole page lights. */
+export function takeStarts(take, page, lang) {
+  if (takeFit(take, page, lang) === 'changed') return null;
+  const sent = pageSentences(page, lang, undefined, take.noTitle === true);
+  return fillMarks(take.marks || [], sent.map(x => x.s.length), take.dur);
+}
+
 /** Recorded pages of a book in one language: { done: [page numbers], missing: [page numbers that have words to record] }.
  *  noTitle: the titles switch is off, so a page with only a title has nothing to record. */
 export function recordedCount(takes, story, lang, noTitle = false) {

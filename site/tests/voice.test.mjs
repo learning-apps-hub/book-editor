@@ -76,5 +76,14 @@ const story2 = [{ title: { en: 'Only a title' } }, { title: { en: 'T' }, text: {
 eq(V.recordedCount({}, story2, 'en'), { done: [], missing: [1, 2] }, 'titles on: a title-only page is missing');
 eq(V.recordedCount({}, story2, 'en', true), { done: [], missing: [2] }, 'titles off: a title-only page has nothing to record');
 
+// B8 …811d (Larry C1): Listen times a take by its own titles rule, so the last real sentence stays lit to the end
+const ntS = V.takeStarts({ ...takeN, marks: [2, 5], dur: 9 }, page, 'en');
+eq(ntS, [0, 2, 5], 'noTitle take: one start per story sentence, no title start');
+eq(V.sentenceAt(ntS, 8.9), 2, 'noTitle take: the last sentence is lit at the end of the audio');
+const one = { title: { en: 'Pip' }, text: { en: 'A sniff.' } };
+const st1 = V.takeStarts({ hash: V.textHash(one, 'en', true), n: 1, noTitle: true, marks: [], dur: 4 }, one, 'en');
+eq([st1, V.sentenceAt(st1, 3.9)], [[0], 0], 'noTitle one-sentence page: lit for the whole take');
+eq(V.takeStarts({ hash: h, n: 4, marks: [1, 2, 3], dur: 6 }, page, 'en'), [0, 1, 2, 3], 'with-title take: title start kept');
+eq(V.takeStarts({ hash: 'x', n: 9, marks: [], dur: 6 }, page, 'en'), null, 'changed take: null (whole page lights)');
 eq([V.clock(7), V.clock(161), V.clock(180)], ['0:07', '2:41', '3:00'], 'clock');
 console.log(`voice.test: ${n} passed`);

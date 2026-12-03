@@ -473,8 +473,8 @@ async function listenPage(at, li, from = null) {
   const takes = P.takes;
   while (li < P.langs.length && !takes[takeKey(P.langs[li], at)]) li++;
   if (at < 1 || at > story.length || li >= P.langs.length) { stopListen(); return render(); }   // The End, or a page with no voice
-  const l = P.langs[li], take = takes[takeKey(l, at)], page = story[at - 1], sent = Voice.pageSentences(page, l);
-  const starts = Voice.takeFit(take, page, l) === 'changed' ? null : Voice.fillMarks(take.marks, sent.map(x => x.s.length), take.dur);
+  const l = P.langs[li], take = takes[takeKey(l, at)], page = story[at - 1];
+  const starts = Voice.takeStarts(take, page, l);                                      // the take's own titles rule (B8 …811d)
   Object.assign(P, { at, li, l, starts, paused: false });
   const t0 = from != null && starts ? starts[from] || 0 : 0, tok = ++VC.tok;
   VC.lit = { l, i: starts ? Voice.sentenceAt(starts, t0) : -1 };
@@ -775,7 +775,7 @@ async function abMake(id, opts = null) {   // opts = { own: true, langs: [l] }: 
       if (abPlayable(f.codec)) { audio[k] = { bytes: f.bytes, dur: f.dur || heard[k].dur }; playable.add(k); }
       step();
     }
-    const info = Epub.plan({ story, shown, heard, playable });
+    const info = Epub.plan({ story, shown, heard, playable, noTitle: !titlesOn() });
     if (!info.pages.length) { S.ab = { ...S.ab, step: 'none', info }; return render(); }
     const pics = { pages: {} };
     for (const [which, path] of want) {

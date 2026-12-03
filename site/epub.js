@@ -247,12 +247,14 @@ export const CONTAINER = `<?xml version="1.0" encoding="UTF-8"?>
 `;
 
 /** What the sheet tells before the file is saved. heard = { 'l/n': take } (the picked voice), shown = languages shown,
- *  playable = Set of 'l/n' whose audio Apple Books can play. → { pages: [n with a voice that plays], silent: [n recorded
+ *  playable = Set of 'l/n' whose audio Apple Books can play, noTitle = the titles switch is off (a page with only a title and
+ *  no take has nothing to record). → { pages: [n with a voice that plays], silent: [n recorded
  *  in a format Books cannot play], missing: [n with words but no voice], langs: [shown languages with a voice] } */
-export function plan({ story, shown, heard, playable }) {
+export function plan({ story, shown, heard, playable, noTitle = false }) {
   const pages = [], silent = [], missing = [], langs = shown.filter(l => story.some((_, i) => heard[key(l, i + 1)]));
   story.forEach((page, i) => {
-    const n = i + 1, ls = shown.filter(l => pageSentences(page, l).length);
+    const n = i + 1, nt = l => heard[key(l, n)] ? heard[key(l, n)].noTitle === true : noTitle;   // a take's own rule, else the switch
+    const ls = shown.filter(l => pageSentences(page, l, undefined, nt(l)).length);
     if (!ls.length) return;
     const rec = ls.filter(l => heard[key(l, n)]);
     if (rec.some(l => playable.has(key(l, n)))) pages.push(n);

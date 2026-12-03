@@ -129,6 +129,9 @@ eq(E.clockS(1.5), '1.500s', 'seconds');
 // plan: which pages play, which are silent (format), which have no voice
 eq(E.plan({ story, shown, heard: takes, playable: new Set(['en/1', 'zh/1', 'en/2']) }), { pages: [1, 2], silent: [3], missing: [], langs: ['en', 'zh'] }, 'plan');
 eq(E.plan({ story, shown: ['zh'], heard: { 'zh/1': takes['zh/1'] }, playable: new Set() }), { pages: [], silent: [1], missing: [2], langs: ['zh'] }, 'plan: zh only');
+const story3 = [{ title: { en: 'Only a title' } }, { title: { en: 'T' }, text: { en: 'x.' } }], t3 = { 'en/2': { noTitle: true } };
+eq(E.plan({ story: story3, shown: ['en'], heard: t3, playable: new Set(['en/2']) }).missing, [1], 'plan, titles on: a title-only page is missing');
+eq(E.plan({ story: story3, shown: ['en'], heard: t3, playable: new Set(['en/2']), noTitle: true }), { pages: [2], silent: [], missing: [], langs: ['en'] }, 'plan, titles off: a title-only page has nothing to record');
 
 // size and cuts
 eq(E.pickSize(s => s <= 26), 26, 'biggest size that fits');
