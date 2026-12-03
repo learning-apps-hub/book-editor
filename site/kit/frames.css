@@ -1,0 +1,18 @@
+/* Frames layouts (eBooks v2.48.0): the look of frames.py's markup, in print and in the editor. */
+.pg.frames .fr { position: absolute; box-sizing: border-box; margin: 0 }
+.pg.frames .fr.photo { overflow: hidden }
+.pg.frames .fr.photo img { position: absolute; max-width: none; max-height: none; margin: 0 }
+.pg.frames .fr.text { overflow: visible; padding: 2mm 3mm; display: flex; flex-direction: column;
+                      justify-content: safe center; overflow-wrap: break-word }
+.pg.frames .fr.text .fit { flex: none }
+.pg.frames .fr.text.on-photo { background: rgba(255, 255, 255, 0.86); border-radius: 4mm }
+.pg.frames .fr.text .lg p { margin: 0 }
+.pg.frames .fr.text .lg + .lg { margin-top: 2mm }
+.pg.frames .fr.text .ti { margin-bottom: 1mm }
+.pg.frames .fr.text.blank.on-photo { background: none }
+@media screen {
+  .pg.frames .fr.text.over { outline: 0.5mm dashed #B03020; outline-offset: -0.5mm }
+  .pg.frames .fr.text.over::after { content: 'Too much text for this frame'; position: absolute; left: 0; top: 100%;
+                                     font: 9pt/1.3 system-ui, sans-serif; color: #fff; background: #B03020;
+                                     padding: 0.5mm 2mm; border-radius: 1mm; white-space: nowrap }
+}
