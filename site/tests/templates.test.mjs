@@ -1,6 +1,6 @@
 // templates.js = eBooks' book_layout.py: every case in fixtures/templates-parity.json (made by
 // tools/make_templates_fixture.py from eBooks' code at the kit's version) gives the same look, page list and small
-// picture places here. Part by part: series look → resolve → pages → vignettes.
+// picture places, stylesheet and page markup here. Part by part: series look → resolve → pages → vignettes → css → markup.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
@@ -14,6 +14,8 @@ const base = JSON.parse(await readFile(new URL('../kit/base-look.json', import.m
 const kitTemplates = JSON.parse(await readFile(new URL('../kit/templates.json', import.meta.url), 'utf8')).templates;
 
 let n = 0;
+// Python prints a whole float as 193.0 where JS prints 193; the page is the same.
+const py = t => t.replace(/(\d+)\.0(?=mm|pt|\b)/g, '$1');
 const eq = (got, want, what) => { assert.deepEqual(got, want, what); n++; };
 // Python leaves None out of nothing; the fixture drops None values, so drop null/undefined here too.
 const bare = o => Array.isArray(o) ? o.map(bare) : o && typeof o === 'object'
@@ -32,7 +34,7 @@ for (const c of fx.cases) {
   if (ids.has(c.template)) eq(kitTemplates.find(t => t.id === c.template).settings, c.settings, `${what}: settings = kit`);
   const ratio = T.artRatio(b);
   eq(ratio, c.art_ratio, `${what}: art ratio`);
-  const s = T.look(b.series, { settings: c.settings }, ratio);
+  const s = T.look(b.own ? T.merge(b.series, b.own) : b.series, { settings: c.settings }, ratio);
   eq(s, c.s, `${what}: look`);
   const { pages, missing, misfit } = T.pages(s, b);
   eq(missing, c.missing, `${what}: missing`);
@@ -41,5 +43,8 @@ for (const c of fx.cases) {
   const placed = T.placeVignettes(s, pages, c.need);
   eq(placed, c.vignettes, `${what}: small pictures`);
   eq(bare(pages), c.pages, `${what}: pages`);
+  eq(py(T.css(s, f => `font:${f}`)), py(c.css), `${what}: css`);
+  const bk = { spreads: b.spreads, title: b.title, childName: b.child_name };
+  pages.forEach((p, i) => eq(py(T.pageMarkup(s, bk, p, a => `img:${a}`)), py(c.markup[i]), `${what}: page ${i} (${p.kind}) markup`));
 }
 console.log(`templates.js: ${n} checks passed (${fx.cases.length} cases, parity with eBooks book_layout.py)`);
