@@ -11,6 +11,8 @@ import * as Id from './identity.js';
 import * as Layout from './layout.js';
 import * as Pdf from './pdf.js';
 import * as Read from './read.js';
+import * as Voice from './voice.js';
+import * as VoiceIO from './voiceio.js';
 import { canPasskey, savePasskey, cancelled } from './signin/passkey.js';
 
 // ---- Library location ----
@@ -42,6 +44,9 @@ const S = {
   shown: (() => { try { return JSON.parse(store.get('be.shown')) || {}; } catch { return {}; } })(),     // id -> [story languages]
   rsize: (() => { const n = parseInt(store.get('be.rsize'), 10); return n >= 0 && n < Read.SIZES.length ? n : Read.SIZE_DEFAULT; })(),
   rdMenu: null, rdSizeOpen: false, rdHintOff: {}, libPdf: null,     // libPdf: id of the Library book whose PDF is being made
+  // Tell the story: record mode on, the language recorded per book, this device's takes per book, the take being recorded,
+  // what Listen is playing, the lit sentence, a line for the reader (i18n key)
+  vc: { on: false, lang: {}, takes: {}, run: null, play: null, lit: null, err: '', busy: false, tok: 0 },
   theme: null, toyBusy: null,                                  // { id, base, slots } while a holiday scene is on (loadTheme); toyBusy: book id
   route: { view: 'library' },
   shelf: null, folders: [], shelfError: null, covers: {},      // shelf: book records from this device
@@ -215,6 +220,7 @@ function onRoute() {
   if (r.view === 'book' && !S.me && !S.nameSheet) openId();
   if (r.view !== 'book') S.nameSheet = false;
   if (r.view === 'read' && S.lib) loadBook(r.id);
+  voiceRoute(prev, r);
   if (r.view !== prev.view || r.id !== prev.id) Object.assign(S, { rdMenu: null, rdSizeOpen: false });
   if (r.view === 'book') loadMine(r.id); else closeMine();
   if (r.view === 'settings') loadAccount();
@@ -331,15 +337,29 @@ function readScreen() {
   if (!B || B.loading) return wrap(`<div class="loading">${esc(T('loading'))}</div>`);
   if (B.error) return wrap(problem(B.error, B.error === 'bookFail' ? 'retry-book' : null));
   const { book, story } = B, m = story.length, at = Math.min(S.route.at, m + 1), P = book.pictures || {};
-  const shown = Read.shownLangs(book.languages, { device: S.shown[id], preset: entry.story, ui: S.ui });
+  const shown0 = Read.shownLangs(book.languages, { device: S.shown[id], preset: entry.story, ui: S.ui });
+  const rl = VC.on ? recLang(id, book, shown0) : null, shown = rl ? [rl] : shown0;   // record mode: one language
+  // ▶ only where it can play: this page (the cover: page 1) has a voice in a shown language. Nothing dead on screen.
+  const takes = VC.takes[id] || {}, listen = !rl && at <= m && shown.some(l => takes[takeKey(l, Math.max(1, at))]);
   const src = path => path ? B.dir + path : '';
   let page = { pic: src(P.covers?.front) };
   if (at >= 1 && at <= m) {
     const s = story[at - 1], k = String(s.number);
     page = { pic: src(P.colour?.[k] || P.small?.[k] || P.colouring?.[k]), title: s.title, text: s.text };
+    if (rl || listen) page.sent = Object.fromEntries(shown.map(l => [l, Voice.pageSentences(s, l)]));
   }
+  let voice = null;
+  if (rl) {
+    const { done, missing } = Voice.recordedCount(takes, story, rl), take = takes[takeKey(rl, at)];
+    const run = VC.run?.id === id && VC.run.at === at ? VC.run : null;
+    const state = at === 0 ? 'cover' : run ? 'running' : take ? 'saved' : !page.sent?.[rl]?.length ? 'empty' : 'idle';
+    voice = { mode: 'record', state, done, last: !!run && run.i >= run.n - 1, time: run ? Voice.clock(run.r.elapsed()) : '',
+      note: VC.err || (state === 'saved' && Voice.takeFit(take, story[at - 1], rl) !== 'ok' ? 'rdVcChanged' : ''),
+      end: { n: done.length, m: done.length + missing.length, lang: langName(rl, book.languageNames), missing, list: listText(missing) } };
+  } else if (listen) voice = { mode: 'listen', playing: VC.play?.id === id && !VC.play.paused, offer: true };
+  else if (at > m) voice = { offer: true };
   savePlace(id, at, m);
-  return Read.readerHtml({ T, esc, id, title: titleOf(book.titles, book.languages, shown[0]), at, m, page, shown, size: S.rsize,
+  return Read.readerHtml({ T, esc, id, title: titleOf(book.titles, book.languages, shown[0]), at, m, page, shown, size: S.rsize, voice,
     langs: book.languages.map(l => ({ code: l, label: langName(l, book.languageNames) })), sizeOpen: S.rdSizeOpen, hint: false });
 }
 // Story fit (Owner 2026-12-02): when a page needs more than two screens, offer smaller words right then.
@@ -347,6 +367,177 @@ function checkFit() {
   const page = document.querySelector('.rd-page'), hint = document.querySelector('.rd-hint');
   if (!page || !hint) return;
   hint.hidden = !(Read.tooLong(page.scrollHeight, page.clientHeight) && S.rsize > 0 && !S.rdHintOff[S.route.id] && !S.rdSizeOpen);
+}
+
+// ---- Tell the story (job 3, v0.13.0 B6): record my own voice; Listen with the words lit up (voice.js, voiceio.js) ----
+// Record mode is a mode of the reading page: one language, one take per page, kept on this device; the reader taps Next
+// after each lit sentence (the timing). Listen plays the shown languages that have a voice, page after page.
+const VC = S.vc;
+const takeKey = (l, at) => `${l}/${at}`;
+const recLang = (id, book, shown) => book.languages.includes(VC.lang[id]) ? VC.lang[id] : shown[0];
+const hasVoiceIn = (id, langs) => Object.keys(VC.takes[id] || {}).some(k => langs.includes(k.split('/')[0]));
+const readAt = () => Math.min(S.route.at, (S.books[S.route.id]?.story?.length ?? 0) + 1);
+const shownOf = id => Read.shownLangs(S.books[id].book.languages, { device: S.shown[id], preset: libEntry(id)?.story, ui: S.ui });
+const recLangOf = id => recLang(id, S.books[id].book, shownOf(id));
+function listText(nums) {
+  const a = nums.slice(0, 8).map(String);
+  if (nums.length > 8) a.push('…');
+  try { return new Intl.ListFormat(S.ui, { type: 'conjunction' }).format(a); } catch { return a.join(', '); }
+}
+async function loadTakes(id) {
+  if (VC.takes[id]) return;
+  VC.takes[id] = {};
+  try { VC.takes[id] = await VoiceIO.takes(id); } catch { return; }   // no IndexedDB (a private window): nothing recorded here
+  if (S.route.view === 'read' && S.route.id === id) render();
+}
+function voiceRoute(prev, r) {
+  if (VC.run && !(r.view === 'read' && r.id === VC.run.id && r.at === VC.run.at)) dropRun();   // turned the page or left: the take goes
+  if (!(r.view === 'read' && prev.view === 'read' && r.id === prev.id)) { stopListen(); if (VC.on) recOff(); }
+  else if (VC.play && r.at !== VC.play.at) {
+    if (VC.play.paused || VC.play.once) stopListen(); else listenPage(r.at, 0);           // turned by hand or by itself: read on
+  }
+  if (r.view === 'read' && r.id) loadTakes(r.id);
+}
+// The lit sentence: classes only, no re-render (the page keeps its scroll); kept in view, smoothly unless motion is reduced.
+function paintLit() {
+  const lit = VC.lit;
+  document.querySelectorAll('.rd-s.on').forEach(e => e.classList.remove('on'));
+  if (!lit) { VC.litAt = ''; return; }
+  const els = [...document.querySelectorAll(`.rd-s[data-l="${CSS.escape(lit.l)}"]`)].filter(e => lit.i < 0 || +e.dataset.i === lit.i);
+  els.forEach(e => e.classList.add('on'));
+  const where = `${S.route.at}/${lit.l}/${lit.i}`;
+  if (els[0] && lit.i >= 0 && VC.litAt !== where) {
+    VC.litAt = where;
+    els[0].scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+}
+// ---- Listen ----
+let raf = 0;
+function listenStart(id, at, langs, li = 0, from = null, once = false) {
+  VC.play = { id, at, langs, li, once, paused: false };
+  if (at === 0) return go(`read/${encodeURIComponent(id)}/1`, true);                   // ▶ on the cover: page 1 and read
+  return listenPage(at, li, from);
+}
+async function listenPage(at, li, from = null) {
+  const P = VC.play, story = P && S.books[P.id]?.story;
+  if (!story) return stopListen();
+  const takes = VC.takes[P.id] || {};
+  while (li < P.langs.length && !takes[takeKey(P.langs[li], at)]) li++;
+  if (at < 1 || at > story.length || li >= P.langs.length) { stopListen(); return render(); }   // The End, or a page with no voice
+  const l = P.langs[li], take = takes[takeKey(l, at)], page = story[at - 1], sent = Voice.pageSentences(page, l);
+  const starts = Voice.takeFit(take, page, l) === 'changed' ? null : Voice.fillMarks(take.marks, sent.map(x => x.s.length), take.dur);
+  Object.assign(P, { at, li, l, starts, paused: false });
+  const t0 = from != null && starts ? starts[from] || 0 : 0, tok = ++VC.tok;
+  VC.lit = { l, i: starts ? Voice.sentenceAt(starts, t0) : -1 };
+  render();
+  try { await VoiceIO.play(take.blob, t0); }
+  catch { if (tok === VC.tok && VC.play === P) { stopListen(); render(); toast(T('rdVcCantPlay')); } return; }
+  VoiceIO.keepAwake(true);
+  tick();
+}
+function tick() {
+  cancelAnimationFrame(raf);
+  const P = VC.play;
+  if (!P || P.paused) return;
+  const i = P.starts ? Voice.sentenceAt(P.starts, VoiceIO.player().currentTime) : -1;
+  if (VC.lit?.i !== i || VC.lit?.l !== P.l) { VC.lit = { l: P.l, i }; paintLit(); }
+  raf = requestAnimationFrame(tick);
+}
+function stopListen() {
+  const P = VC.play;
+  if (!P) return;
+  clearTimeout(P.turning); cancelAnimationFrame(raf);
+  VC.play = null; VC.lit = null; VC.tok++;
+  VoiceIO.stopPlay();
+  if (!VC.run) VoiceIO.keepAwake(false);
+  paintLit();
+}
+function listenEnded() {
+  const P = VC.play;
+  if (!P) return;
+  const takes = VC.takes[P.id] || {};
+  if (P.langs.slice(P.li + 1).some(l => takes[takeKey(l, P.at)])) return listenPage(P.at, P.li + 1);   // the next shown language
+  if (P.once) { stopListen(); return render(); }
+  VC.lit = null; paintLit(); cancelAnimationFrame(raf);
+  P.turning = setTimeout(() => { if (VC.play === P) go(`read/${encodeURIComponent(P.id)}/${P.at + 1}`, true); }, 700);   // a short beat, then turn
+}
+VoiceIO.player().addEventListener('ended', listenEnded);
+VoiceIO.player().addEventListener('error', () => { if (VC.play && !VC.play.paused) { stopListen(); render(); toast(T('rdVcCantPlay')); } });
+/** The shown languages that have a voice on this book, in the order shown. */
+function listenLangs(id) {
+  return shownOf(id).filter(l => hasVoiceIn(id, [l]));
+}
+function listenTap() {
+  const id = S.route.id, at = readAt(), P = VC.play;
+  if (P && P.at === at) {
+    P.paused = !P.paused;
+    if (P.paused) { VoiceIO.player().pause(); cancelAnimationFrame(raf); } else { VoiceIO.player().play().catch(() => {}); tick(); }
+    return render();
+  }
+  stopListen();
+  return listenStart(id, at, listenLangs(id));
+}
+function listenFrom(l, i) {                                     // a tap on a sentence: read from there
+  const id = S.route.id, at = readAt(), langs = listenLangs(id);
+  if (!VC.takes[id]?.[takeKey(l, at)] || !langs.includes(l)) return;
+  stopListen();
+  listenStart(id, at, langs, langs.indexOf(l), i);
+}
+// ---- Record ----
+function recOn() { stopListen(); VC.on = true; VC.err = VoiceIO.support(); }
+function recOff() { dropRun(); VC.on = false; VC.err = ''; VoiceIO.closeMic(); }
+function dropRun() {
+  const R = VC.run;
+  if (!R) return;
+  VC.run = null; VC.lit = null; clearInterval(VC.clock);
+  R.r.cancel(); VoiceIO.keepAwake(false);
+}
+async function recStart() {
+  if (VC.busy || VC.run) return;
+  const id = S.route.id, B = S.books[id], at = readAt();
+  if (!B?.story || at < 1 || at > B.story.length) return;
+  const why = VoiceIO.support();
+  if (why) { VC.err = why; return render(); }
+  stopListen();
+  const l = recLangOf(id);
+  const n = Voice.pageSentences(B.story[at - 1], l).length;
+  if (!n) return;
+  const r = VoiceIO.recorder(() => recDone(true));
+  VC.busy = true;
+  try { await r.start(); }
+  catch (e) { VC.busy = false; VC.err = ['NotAllowedError', 'SecurityError'].includes(e?.name) ? 'rdVcAllow' : 'rdVcNoMic'; return render(); }
+  VC.busy = false;
+  if (!VC.on || S.route.view !== 'read' || S.route.id !== id || readAt() !== at) return r.cancel();   // moved on while the browser asked
+  VC.err = '';
+  VC.run = { id, at, l, n, i: 0, marks: [], r };
+  VC.lit = { l, i: 0 };
+  VoiceIO.keepAwake(true);
+  clearInterval(VC.clock);
+  VC.clock = setInterval(() => { const t = document.querySelector('.rd-time b'); if (t && VC.run) t.textContent = Voice.clock(VC.run.r.elapsed()); }, 250);
+  render();
+}
+function recNext() {
+  const R = VC.run;
+  if (!R) return;
+  if (R.i >= R.n - 1) return recDone();
+  R.marks.push(Math.round(R.r.elapsed() * 100) / 100); R.i++;
+  VC.lit = { l: R.l, i: R.i };
+  render();
+}
+async function recDone(limit = false) {
+  const R = VC.run;
+  if (!R) return;
+  VC.run = null; VC.lit = null; clearInterval(VC.clock);
+  const out = await R.r.stop();
+  VoiceIO.keepAwake(false);
+  if (out) {
+    const take = { blob: out.blob, mime: out.mime, dur: Math.round(out.dur * 100) / 100, marks: R.marks, n: R.n,
+      hash: Voice.textHash(S.books[R.id].story[R.at - 1], R.l), at: new Date().toISOString(), up: false };
+    (VC.takes[R.id] ||= {})[takeKey(R.l, R.at)] = take;
+    try { await VoiceIO.saveTake(R.id, R.l, R.at, take); } catch { toast(T('rdVcSaveFail')); }
+    if (limit) toast(T('rdVcFull'));
+  }
+  render();
 }
 
 const folderColour = i => `hsl(${30 + i * 140} 45% 55%)`;
@@ -1315,6 +1506,7 @@ function render() {
     ? { id: f.id, s: f.selectionStart, e: f.selectionEnd, d: f.selectionDirection, top: f.scrollTop } : null;
   app.classList.toggle('selecting', S.selecting && r.view === 'shelf');
   app.classList.toggle('rdwrap', reading);
+  const pgKey = r.view === 'read' ? `${r.id}/${r.at}` : '', pg = pgKey && pgKey === S.pgKey ? app.querySelector('.rd-page') : null, pgTop = pg?.scrollTop;
   app.innerHTML = (r.view === 'book' || reading ? '' : header()) + main + actBar() + shelfSheet() + sendSheet() + pdfSheet() + nameSheet() + removeSheet() + inviteSheet() + accessSheet() + presetSheet() + bookRemoveSheet() + langSheet();
   const el = keep && document.getElementById(keep.id);
   if (el) {
@@ -1323,7 +1515,12 @@ function render() {
     el.scrollTop = keep.top;
   }
   if (r.view === 'book' && r.tab === 'layout') mountLayoutPreview();
-  if (r.view === 'read') checkFit();
+  if (r.view === 'read') {
+    const p2 = pgTop && app.querySelector('.rd-page');   // same page re-drawn (Next while recording, ▶, Aa): keep where it was scrolled
+    if (p2) p2.scrollTop = pgTop;
+    checkFit(); paintLit();
+  }
+  S.pgKey = pgKey;
   // The Library ⋯ menu: under a narrow cover in the first column the right-anchored menu would run past the left edge, so
   // anchor it left. Done here, not in the click handler, so every re-render with the menu open keeps it (Larry, PR #13).
   const menu = r.view === 'library' && S.rdMenu && app.querySelector('.rd-menu');
@@ -1372,6 +1569,7 @@ document.addEventListener('click', e => {
     Object.assign(S, { rdMenu: null, rdSizeOpen: false });
     if (!b || b.disabled) return render();
   }
+  if (!b && S.route.view === 'read' && !VC.on) { const s = e.target.closest('.rd-s'); if (s) return listenFrom(s.dataset.l, +s.dataset.i); }
   if (!b || b.disabled) return;
   // A tap inside a sheet's card (not on a button) must not close the sheet.
   if (['lang-close', 'sheet-close', 'name-close', 'send-close', 'pdf-close', 'p-remove-no', 'acc-close', 'ps-close', 'bk-remove-no'].includes(b.dataset.act) && b.classList.contains('sheetbox') && e.target.closest('[data-stop]')) return;
@@ -1420,6 +1618,25 @@ document.addEventListener('click', e => {
     if (a === 'rd-hint-yes') { S.rsize = Math.max(0, S.rsize - 1); store.set('be.rsize', String(S.rsize)); }
     return render();
   }
+  if (a === 'vc-mic') { if (VC.on) recOff(); else recOn(); return render(); }
+  if (a === 'vc-start') return recStart();
+  if (a === 'vc-next') return recNext();
+  if (a === 'vc-done') return recDone();
+  if (a === 'vc-cancel') { dropRun(); return render(); }
+  if (a === 'vc-play') return listenTap();
+  if (a === 'vc-hear') { stopListen(); return listenStart(S.route.id, readAt(), [recLangOf(S.route.id)], 0, null, true); }
+  if (a === 'vc-rec-start') {                                  // The End: "Record my voice", from the first page without one
+    const id = S.route.id;
+    recOn();
+    return go(`read/${encodeURIComponent(id)}/${Voice.recordedCount(VC.takes[id] || {}, S.books[id].story, recLangOf(id)).missing[0] || 1}`, true);
+  }
+  if (a === 'vc-from-start') {                                 // The End in record mode: hear the whole recording from page 1
+    const id = S.route.id, l = recLangOf(id);
+    recOff();
+    if (!shownOf(id).includes(l)) { S.shown[id] = [l]; store.set('be.shown', JSON.stringify(S.shown)); }
+    return listenStart(id, 0, [l]);
+  }
+  if (a === 'rd-lang' && VC.on) { dropRun(); VC.lang[S.route.id] = k; VC.err = VoiceIO.support(); return render(); }
   if (a === 'rd-lang') {
     const id = S.route.id, langs = S.books[id]?.book?.languages || [];
     const cur = Read.shownLangs(langs, { device: S.shown[id], preset: libEntry(id)?.story, ui: S.ui });

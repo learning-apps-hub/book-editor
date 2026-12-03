@@ -192,6 +192,59 @@ html.rdmode body {
 .rd-end h2 { font-family: var(--serif); font-size: 2.4rem; margin: 0 0 1.4rem; }
 .rd-end .rd-row { display: flex; gap: .8rem; justify-content: center; flex-wrap: wrap; }
 
+/* ---------- Tell the story (v0.13.0 B6): Listen with the words lit up; record my own voice ---------- */
+/* Red is the one new colour: the record button (white on it: 5.6:1). */
+.rd-reader { --rd-red: #C0352B; --rd-lit: #FFE9A3; }
+.rd-mic[aria-pressed="true"] { background: var(--rd-red); color: #fff !important; }
+.rd-s { border-radius: .3em; transition: background-color .25s; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.rd-s.on { background: var(--rd-lit); box-shadow: 0 0 0 .12em var(--rd-lit); }
+.rd-foot { display: grid; font-size: 1rem; }
+.rd-foot .rd-bottom { padding-top: .35rem; gap: .5rem; }
+.rd-dots.thin { padding: .35rem 1rem 0; gap: .35rem; }
+.rd-dots.thin i { width: .55rem; height: .55rem; }
+.rd-pn.thin { text-align: center; padding-top: .3rem; font-size: .9rem; }
+.rd-dots i.rec { background: var(--rd-red); }
+.rd-dots i.rec.on { box-shadow: 0 0 0 2px var(--green); }
+.rd-vnote { margin: .5rem 1rem 0; padding: .55rem .9rem; border-radius: 1rem; background: var(--rd-card); border: 2px solid var(--rd-amber);
+  font-weight: 800; text-align: center; }
+.rd-play { width: 5rem; height: 5rem; border-radius: 50%; border: 0; padding: 0; flex: none; display: grid; place-items: center;
+  background: var(--green); color: #fff !important; box-shadow: 0 4px 0 var(--green-d); }
+.rd-play:active, .rd-vbtn:active, .rd-vsoft:active { transform: translateY(2px); }
+.rd-play svg { width: 2.4rem; height: 2.4rem; }
+.rd-vbtn { min-height: 4.25rem; min-width: 0; flex: 0 1 auto; padding: .3rem 1.4rem; border: 0; border-radius: 2.2rem; display: inline-flex;
+  align-items: center; justify-content: center; gap: .5rem; background: var(--green); color: #fff !important; font-weight: 900;
+  font-size: 1.15rem; line-height: 1.15; text-align: center; box-shadow: 0 4px 0 var(--green-d); }
+.rd-vbtn svg { width: 1.5rem; height: 1.5rem; flex: none; }
+.rd-vbtn.rec { background: var(--rd-red); box-shadow: 0 4px 0 #8E241D; }
+.rd-dot { display: inline-block; width: .9rem; height: .9rem; border-radius: 50%; background: var(--rd-red); flex: none; }
+.rd-vbtn.rec .rd-dot { background: #fff; }
+.rd-vsoft { min-height: 3.5rem; min-width: 0; padding: .3rem 1rem; border: 2px solid var(--rd-line); border-radius: 2rem; background: var(--rd-card);
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem; font-weight: 900; font-size: 1rem; color: var(--green-d) !important; flex: 0 1 auto; }
+.rd-vsoft svg { width: 1.3rem; height: 1.3rem; flex: none; }
+.rd-vx svg { width: 1.3rem; height: 1.3rem; }
+.rd-vok { color: var(--green-d) !important; border: 2px solid var(--rd-line); }
+.rd-time { display: inline-flex; align-items: center; gap: .4rem; font-weight: 900; font-variant-numeric: tabular-nums; font-size: 1.1rem; flex: none; }
+.rd-time .rd-dot { animation: rd-blink 1.2s ease-in-out infinite; }
+@keyframes rd-blink { 50% { opacity: .25; } }
+.rd-lbl { align-self: center; font-weight: 900; color: var(--rd-red); margin-right: .2rem; }
+.rd-vend p { margin: 0 auto .9rem; max-width: 28rem; font-size: 1.15rem; font-weight: 700; }
+.rd-vend .rd-vsum { font-size: 1.3rem; font-weight: 900; }
+.rd-vend .rd-vmiss { display: flex; flex-direction: column; align-items: center; gap: .5rem; }
+.rd-vend .rd-vlocal { color: var(--muted); font-weight: 600; font-size: 1rem; margin-top: 1.2rem; }
+.rd-vrec { gap: .6rem; display: inline-flex; align-items: center; }
+@media (prefers-reduced-motion: reduce) {
+  .rd-s { transition: none; }
+  .rd-time .rd-dot { animation: none; }
+}
+@media (max-width: 420px) {
+  .rd-vsoft { flex-direction: column; gap: .1rem; min-height: 3.75rem; padding: .3rem .7rem; font-size: .85rem; }
+  .rd-vbtn { padding: .3rem .9rem; font-size: 1.05rem; gap: .35rem; }
+  .rd-play { width: 4.5rem; height: 4.5rem; }
+  .rd-foot .rd-bottom { gap: .35rem; padding-left: .6rem; padding-right: .6rem; }
+  .rd-vx, .rd-vok { width: 3rem; height: 3rem; }
+  .rd-time { font-size: 1rem; gap: .3rem; }
+}
+
 /* iPad sideways and desktop: picture and words side by side, one spread on one screen */
 @media (min-width: 900px) and (orientation: landscape) {
   .rd-page:not(.rd-coverpage) { grid-template-columns: 1.25fr 1fr; align-items: center; align-content: center; min-height: 100%; }
