@@ -266,3 +266,5 @@ button.chip.vchip { min-height: 2.75rem; padding: 0 .9rem; border: 1px solid var
 
 /* Settings → Templates on offer (B10 …8176): eBooks' layrow with a one-line name, centred on its tick box */
 .setcard .layrow .layname { justify-content: center; }
+.sethead .lsnote { flex: 1 1 100%; text-align: right; }
+@media (max-width: 719px) { .sethead .lsnote { text-align: left; } }

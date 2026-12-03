@@ -220,3 +220,15 @@ export async function photoGet(id, name) {
   const d = await db();
   return asPromise(d.transaction('photos').objectStore('photos').get([id, name]));
 }
+
+// ---- Her own layouts (row …81ac slice 2): one list in the meta store (mylayouts.js) ----
+export async function metaGet(key) {
+  const d = await db();
+  return asPromise(d.transaction('meta').objectStore('meta').get(key));
+}
+export async function metaPut(key, value) {
+  const d = await db(), tx = d.transaction('meta', 'readwrite');
+  tx.objectStore('meta').put(value, key);
+  await finished(tx);
+  askToKeep();
+}
