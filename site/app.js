@@ -351,18 +351,28 @@ function readScreen() {
   if (at >= 1 && at <= m) {
     const s = story[at - 1], k = String(s.number);
     page = { pic: src(P.colour?.[k] || P.small?.[k] || P.colouring?.[k]), title: s.title, text: s.text };
-    if (rl || listen) page.sent = Object.fromEntries(shown.map(l => [l, Voice.pageSentences(s, l)]));
+    // B8 …81f7: a page's sentences follow the take's own titles rule (a saved page shows what is in its recording);
+    // a page not recorded yet follows the "Read the page titles" switch
+    const nt = l => { if (!rl) return heard[takeKey(l, at)]?.noTitle === true; const R = recRun(id, at), pk = VC.pend[id]?.[takeKey(l, at)], tk = takes[takeKey(l, at)];
+      return R ? R.noTitle : pk?.take ? pk.take.noTitle === true : !pk && tk ? tk.noTitle === true : !titlesOn(); };
+    if (rl || listen) page.sent = Object.fromEntries(shown.map(l => [l, Voice.pageSentences(s, l, undefined, nt(l))]));
+    if (rl && nt(rl) && Voice.hasTitle(s, rl)) page.skip = rl;
   }
   let voice = null;
   if (rl) {
-    const { done, missing } = Voice.recordedCount(takes, story, rl), take = takes[takeKey(rl, at)];
-    const run = VC.run?.id === id && VC.run.at === at ? VC.run : null, pk = VC.pend[id]?.[takeKey(rl, at)], unkept = unkeptPages(id, rl);
+    const noT = !titlesOn(), { done, missing } = Voice.recordedCount(takes, story, rl, noT), take = takes[takeKey(rl, at)];
+    const run = recRun(id, at), pk = VC.pend[id]?.[takeKey(rl, at)], unkept = unkeptPages(id, rl);
     const state = at === 0 ? 'cover' : run ? 'running' : pk ? pk.state : take ? 'saved' : !page.sent?.[rl]?.length ? 'empty' : 'idle';
+    const counts = Object.fromEntries(book.languages.map(l => { const c = Voice.recordedCount(takes, story, l, noT); return [l, { n: c.done.length, m: c.done.length + c.missing.length }]; }));
     voice = { mode: 'record', state, done, unkept, last: !!run && run.i >= run.n - 1, time: run ? Voice.clock(run.r.elapsed()) : '',
       note: VC.err || (state === 'unkept' ? (pk.why === 'blocked' ? 'rdVcBlocked' : 'rdVcUnkept') : '')
         || (state === 'saved' && Voice.takeFit(take, story[at - 1], rl) !== 'ok' ? 'rdVcChanged' : ''),
+      // B8: what is recorded, shown (…81e8); Pause (…8140); the titles switch (…81f7)
+      rl, counts, recN: run ? run.i : state === 'saved' || state === 'saving' ? Infinity : 0, dur: state === 'saved' ? Voice.clock(take.dur || 0) : '',
+      playing: VC.play?.id === id && VC.play.at === at && !VC.play.paused,
+      titles: story.some(p => Voice.hasTitle(p, rl)) ? { on: !noT } : null, locked: state === 'running' || state === 'saving',
       end: { n: done.length, m: done.length + missing.length, lang: langName(rl, book.languageNames), missing, list: listText(missing),
-        unkept, ulist: listText(unkept), send: sendState(id) } };
+        unkept, ulist: listText(unkept), send: sendState(id), ab: abOwnCan(id, rl) } };
   } else if (listen) {
     const list = voiceList(id), cur = pickedVoice(id);
     voice = { mode: 'listen', playing: VC.play?.id === id && !VC.play.paused, offer: true,
@@ -391,6 +401,9 @@ const hasVoiceIn = (takes, langs) => Object.keys(takes).some(k => langs.includes
 const readAt = () => Math.min(S.route.at, (S.books[S.route.id]?.story?.length ?? 0) + 1);
 const shownOf = id => Read.shownLangs(S.books[id].book.languages, { device: S.shown[id], preset: libEntry(id)?.story, ui: S.ui });
 const recLangOf = id => recLang(id, S.books[id].book, shownOf(id));
+const recRun = (id, at) => VC.run?.id === id && VC.run.at === at ? VC.run : null;
+/** "Read the page titles" (B8 …81f7): on unless turned off on this device; for every book. */
+const titlesOn = () => store.get('be.vc.titles') !== '0';
 function listText(nums) {
   const a = nums.slice(0, 8).map(String);
   if (nums.length > 8) a.push('…');
@@ -460,8 +473,8 @@ async function listenPage(at, li, from = null) {
   const takes = P.takes;
   while (li < P.langs.length && !takes[takeKey(P.langs[li], at)]) li++;
   if (at < 1 || at > story.length || li >= P.langs.length) { stopListen(); return render(); }   // The End, or a page with no voice
-  const l = P.langs[li], take = takes[takeKey(l, at)], page = story[at - 1], sent = Voice.pageSentences(page, l);
-  const starts = Voice.takeFit(take, page, l) === 'changed' ? null : Voice.fillMarks(take.marks, sent.map(x => x.s.length), take.dur);
+  const l = P.langs[li], take = takes[takeKey(l, at)], page = story[at - 1];
+  const starts = Voice.takeStarts(take, page, l);                                      // the take's own titles rule (B8 …811d)
   Object.assign(P, { at, li, l, starts, paused: false });
   const t0 = from != null && starts ? starts[from] || 0 : 0, tok = ++VC.tok;
   VC.lit = { l, i: starts ? Voice.sentenceAt(starts, t0) : -1 };
@@ -524,6 +537,8 @@ function listenFrom(l, i) {                                     // a tap on a se
   listenStart(id, at, langs, langs.indexOf(l), i);
 }
 // ---- Record ----
+/** This page's take is still being kept on the device (Keeping…): the language and the titles switch wait. */
+const recBusy = id => VC.pend[id]?.[takeKey(recLangOf(id), readAt())]?.state === 'saving';
 const pendTakes = id => Object.fromEntries(Object.entries(VC.pend[id] || {}).filter(([, p]) => p.take).map(([k, p]) => [k, p.take]));
 function recOn() { stopListen(); VC.on = true; VC.err = VoiceIO.support(); }
 function recOff() { dropRun(); VC.on = false; VC.err = ''; VoiceIO.closeMic(); }
@@ -541,8 +556,8 @@ async function recStart() {
   const why = VoiceIO.support();
   if (why) { VC.err = why; return render(); }
   stopListen();
-  const l = recLangOf(id);
-  const n = Voice.pageSentences(B.story[at - 1], l).length;
+  const l = recLangOf(id), noTitle = !titlesOn();
+  const n = Voice.pageSentences(B.story[at - 1], l, undefined, noTitle).length;
   if (!n) return;
   const r = VoiceIO.recorder(() => recDone(true));
   VC.busy = true;
@@ -551,7 +566,7 @@ async function recStart() {
   VC.busy = false;
   if (!VC.on || S.route.view !== 'read' || S.route.id !== id || readAt() !== at) return r.cancel();   // moved on while the browser asked
   VC.err = '';
-  VC.run = { id, at, l, n, i: 0, marks: [], r };
+  VC.run = { id, at, l, n, i: 0, marks: [], r, noTitle };
   VC.lit = { l, i: 0 };
   VoiceIO.keepAwake(true);
   clearInterval(VC.clock);
@@ -575,8 +590,11 @@ async function recDone(limit = false) {
   const out = await R.r.stop();
   VoiceIO.keepAwake(false);
   if (!out) { if (P[k] === mark) { if (was) P[k] = was; else delete P[k]; } return render(); }
-  const take = { buf: await out.blob.arrayBuffer(), mime: out.mime, dur: Math.round(out.dur * 100) / 100, marks: R.marks, n: R.n,
-    hash: Voice.textHash(S.books[R.id].story[R.at - 1], R.l), at: new Date().toISOString(), up: false };
+  let buf;
+  try { buf = await out.blob.arrayBuffer(); }
+  catch { if (P[k] === mark) { if (was) P[k] = was; else delete P[k]; } toast(T('rdVcCantPlay')); return render(); }   // Larry's note 1 on PR #25
+  const take = { buf, mime: out.mime, dur: Math.round(out.dur * 100) / 100, marks: R.marks, n: R.n,
+    hash: Voice.textHash(S.books[R.id].story[R.at - 1], R.l, R.noTitle), at: new Date().toISOString(), up: false, ...(R.noTitle ? { noTitle: true } : {}) };
   if (limit) toast(T('rdVcFull'));
   await keepTake(R.id, R.l, R.at, take);
 }
@@ -645,7 +663,7 @@ async function sendVoice(id) {
   try {
     for (const [k, t] of todo) {
       const l = langOfKey(k), n = +k.slice(l.length + 1);
-      const meta = { dur: t.dur, marks: t.marks.map(x => Math.min(x, t.dur)), n: t.n, hash: t.hash };
+      const meta = { dur: t.dur, marks: t.marks.map(x => Math.min(x, t.dur)), n: t.n, hash: t.hash, ...(t.noTitle === true ? { noTitle: true } : {}) };
       const r = await fetch(`api/voice/${encodeURIComponent(id)}/${encodeURIComponent(l)}/${n}`, { method: 'PUT', credentials: 'same-origin', cache: 'no-store',
         headers: { 'content-type': t.mime || 'application/octet-stream', 'x-voice-meta': encodeURIComponent(JSON.stringify(meta)) }, body: VoiceIO.takeBlob(t) });
       if (!r.ok) { const d = await r.json().catch(() => ({})); throw fail(d.error || 'upload'); }
@@ -726,15 +744,20 @@ function voiceRemoveSheet() {
 // where Books is. The file name, the pages and the notes come from the takes' own bytes (AAC plays in Books; Opus/WebM not).
 const appleDevice = () => /iP(ad|hone|od)|Macintosh/.test(navigator.userAgent);
 const abCan = id => appleDevice() && voiceList(id).length > 0 && listenLangs(id).length > 0;
+/** My own voice (this device over what I sent), whatever Listen would pick. */
+const ownTakes = id => ({ ...remoteTakes(id, myServer(id)), ...(VC.takes[id] || {}) });
+/** The End in record mode (B8 …8135): my voice in the record language, once at least one page of it is recorded. */
+const abOwnCan = (id, l) => appleDevice() && hasVoiceIn(ownTakes(id), [l]);
 const abPlayable = codec => codec === 'mp4a' || (!!globalThis.BE_TEST_ANY_MP4 && !!codec);   // the QA's Chromium has no AAC encoder
 const fileSafe = s => String(s).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'book';
-async function abMake(id) {
+async function abMake(id, opts = null) {   // opts = { own: true, langs: [l] }: my voice in that language (record mode's The End)
   const B = S.books[id];
   if (!B?.story) return;
-  const tok = {}, story = B.story, shown = shownOf(id), heard = heardTakes(id), v = pickedVoice(id);
+  const own = !!opts?.own, tok = {}, story = B.story, shown = own ? opts.langs : shownOf(id);
+  const heard = own ? ownTakes(id) : heardTakes(id), v = own ? { vid: ME_V } : pickedVoice(id);
   const narrator = !v ? '' : v.vid === ME_V ? acctName() || S.me?.nick || '' : v.name || '';
   const live = () => S.ab?.tok === tok;
-  S.ab = { id, tok, step: 'making', n: 0, m: 0, who: v?.vid === ME_V ? T('rdVcMe') : narrator || T('someone'),
+  S.ab = { id, tok, opts, step: 'making', n: 0, m: 0, who: v?.vid === ME_V ? T('rdVcMe') : narrator || T('someone'),
     langs: shown.filter(l => hasVoiceIn(heard, [l])).map(l => langName(l, B.book.languageNames)) };
   render();
   try {
@@ -752,7 +775,7 @@ async function abMake(id) {
       if (abPlayable(f.codec)) { audio[k] = { bytes: f.bytes, dur: f.dur || heard[k].dur }; playable.add(k); }
       step();
     }
-    const info = Epub.plan({ story, shown, heard, playable });
+    const info = Epub.plan({ story, shown, heard, playable, noTitle: !titlesOn() });
     if (!info.pages.length) { S.ab = { ...S.ab, step: 'none', info }; return render(); }
     const pics = { pages: {} };
     for (const [which, path] of want) {
@@ -764,7 +787,7 @@ async function abMake(id) {
       if (which === 'front' || which === 'back') pics[which] = pic; else pics.pages[which] = pic;
       step();
     }
-    const { size, cuts } = abMeasure(story, shown, pics);
+    const { size, cuts } = abMeasure(story, shown, pics, heard);
     const title = titleOf(B.book.titles, B.book.languages, shown[0]);
     const files = Epub.epubFiles({ bookId: id, vid: v?.vid || '', title, shown, story, takes: heard, audio, pics, cuts, size, narrator,
       labels: { cover: T('rdCover'), page: n => T('rdPage', { n, m: story.length }), play: T('abPlay') }, modified: new Date().toISOString().replace(/\.\d+Z$/, 'Z') });
@@ -776,13 +799,13 @@ async function abMake(id) {
 }
 /** The type size for the whole book and the pages cut over two sheets, measured here in a hidden 1200×800 page with the
  *  file's own stylesheet (this is an Apple device: its fonts are the ones Books uses). 6 % of the height is kept spare. */
-function abMeasure(story, shown, pics) {
+function abMeasure(story, shown, pics, takes = {}) {
   const host = document.createElement('div');
   host.style.cssText = `position:fixed;left:-30000px;top:0;width:${Epub.W}px;height:${Epub.H}px;overflow:hidden;visibility:hidden;pointer-events:none`;
   host.setAttribute('aria-hidden', 'true');
   document.body.append(host);
   const root = host.attachShadow({ mode: 'open' }), SPARE = 0.94;
-  const all = story.map(p => Epub.units(p, shown));
+  const all = story.map((p, i) => Epub.units(p, shown, Epub.skipOf(takes, shown, i + 1)));
   let css = -1;
   const fits = (size, n, units, pic) => {
     if (css !== size) {
@@ -1925,11 +1948,18 @@ document.addEventListener('click', e => {
     return p?.state === 'unkept' ? keepTake(id, l, readAt(), p.take) : undefined;
   }
   if (a === 'vc-play') return listenTap();
-  if (a === 'vc-hear') { stopListen(); return listenStart(S.route.id, readAt(), [recLangOf(S.route.id)], 0, null, true, true); }
+  if (a === 'vc-hear') {                                      // a saved page: Listen ↔ Pause, and on from where it paused (B8 …8140)
+    if (VC.play?.id === S.route.id && VC.play.at === readAt() && VC.play.once) return listenTap();
+    stopListen(); return listenStart(S.route.id, readAt(), [recLangOf(S.route.id)], 0, null, true, true);
+  }
+  if (a === 'vc-titles') {                                    // "Read the page titles" (B8 …81f7): never during a take
+    if (VC.run || VC.busy || recBusy(S.route.id)) return;
+    store.set('be.vc.titles', titlesOn() ? '0' : '1'); stopListen(); return render();
+  }
   if (a === 'vc-rec-start') {                                  // The End: "Record my voice", from the first page without one
     const id = S.route.id;
     recOn();
-    return go(`read/${encodeURIComponent(id)}/${Voice.recordedCount(VC.takes[id] || {}, S.books[id].story, recLangOf(id)).missing[0] || 1}`, true);
+    return go(`read/${encodeURIComponent(id)}/${Voice.recordedCount(VC.takes[id] || {}, S.books[id].story, recLangOf(id), !titlesOn()).missing[0] || 1}`, true);
   }
   if (a === 'vc-from-start') {                                 // The End in record mode: hear the whole recording from page 1
     const id = S.route.id, l = recLangOf(id);
@@ -1948,7 +1978,7 @@ document.addEventListener('click', e => {
   if (a === 'av-remove') { S.avRemove = { id: k, vid: b.dataset.v }; render(); return document.querySelector('[data-act="av-remove-no"].btn')?.focus(); }
   if (a === 'av-remove-no') { S.avRemove = null; return render(); }
   if (a === 'av-remove-yes') return adminVoice(S.avRemove?.id, S.avRemove?.vid, 'remove');
-  if (a === 'rd-lang' && VC.on) { dropRun(); VC.lang[S.route.id] = k; VC.err = VoiceIO.support(); return render(); }
+  if (a === 'rd-lang' && VC.on) { if (VC.run || VC.busy || recBusy(S.route.id)) return; VC.lang[S.route.id] = k; VC.err = VoiceIO.support(); return render(); }
   if (a === 'rd-lang') {
     const id = S.route.id, langs = S.books[id]?.book?.languages || [];
     const cur = Read.shownLangs(langs, { device: S.shown[id], preset: libEntry(id)?.story, ui: S.ui });
@@ -1967,7 +1997,9 @@ document.addEventListener('click', e => {
   if (a === 'add') return addBook(k);
   if (a === 'retry-lib') return loadLibrary().then(onRoute);
   if (a === 'retry-book') { delete S.books[S.route.id]; return loadBook(S.route.id); }
-  if (a === 'ab-open' || a === 'ab-retry') { stopListen(); return abMake(S.ab?.id || S.route.id); }
+  if (a === 'ab-open') { stopListen(); return abMake(S.route.id); }
+  if (a === 'ab-own') { stopListen(); return abMake(S.route.id, { own: true, langs: [recLangOf(S.route.id)] }); }
+  if (a === 'ab-retry') { stopListen(); return abMake(S.ab?.id || S.route.id, S.ab?.opts || null); }
   if (a === 'ab-save') return abSave();
   if (a === 'ab-close') { S.ab = null; return render(); }
   if (a === 'pdf-close') { S.pdfReady = null; return render(); }

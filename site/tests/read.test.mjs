@@ -78,4 +78,37 @@ eq((scT.match(/sc-toy/g) || []).length, 2, 'toys: floor spots then mantel; more 
 eq(/class="sc-p sc-toy" style="--x:20%;[^"]*--tx:39%;[^"]*" data-act="rd-open" data-k="n" data-at="2" aria-label="Nut"><img src="library\/n\/toy.png\?1"/.test(scT), true, 'first toy on the floor, opens its book');
 eq(/class="sc-p sc-toy sc-ow" style="--x:31%;[^"]*" data-act="rd-open" data-k="m"/.test(scT), true, 'second on the mantel (wide only here)');
 eq(R.homeHtml({ T, esc, books: [], scene: '<section class="sc"></section>', keep: null, uiName: 'English' }).indexOf('class="sc"') > 0, true, 'home carries the scene');
+// B8 record mode: chips with count + ring, the titles switch, underlined recorded words, a skipped title, the pill, Pause,
+// the long-book line, Apple Books on the record End page
+{
+  const langs = [{ code: 'en', label: 'English' }, { code: 'zh', label: '中文' }];
+  const sent = [{ p: 0, s: 'One. ' }, { p: 0, s: 'Two.' }, { p: 1, s: 'Three.' }];
+  const V = (o = {}) => ({ mode: 'record', state: 'saved', done: [1], unkept: [], rl: 'en', counts: { en: { n: 1, m: 3 }, zh: { n: 3, m: 3 } },
+    recN: Infinity, dur: '0:42', playing: false, titles: { on: false }, locked: false, ...o });
+  const rd = (v, extra = {}) => R.readerHtml({ T, esc, id: 'b', title: 'T', at: 1, m: 3, size: 2, shown: ['en'], langs,
+    page: { title: { en: 'Title' }, text: { en: 'One. Two.\n\nThree.' }, sent: { en: sent }, skip: 'en' }, voice: v, ...extra });
+  const h = rd(V());
+  eq(/class="rd-chip rd-rchip" lang="en"[^>]*aria-pressed="true" style="--p:33"/.test(h), true, 'en chip: picked, ring at 33 %');
+  eq(h.includes('<b aria-hidden="true">1/3</b>') && h.includes('<b aria-hidden="true">✓</b>') && h.includes('rd-rchip all'), true, 'counts: 1/3 and ✓ when all are done');
+  eq(h.includes('aria-label="rdVcChipL{&quot;lang&quot;:&quot;English&quot;,&quot;n&quot;:1,&quot;m&quot;:3}"'), true, 'chip says its count in words');
+  eq(/data-act="vc-titles" aria-pressed="false"/.test(h), true, 'titles switch, off');
+  eq((h.match(/class="rd-s rec"/g) || []).length, 3, 'saved page: every sentence underlined');
+  eq(h.includes('<h2 class="rd-skip">Title</h2>'), true, 'a title left out: printed plain and grey, not a sentence');
+  eq(h.includes('class="rd-vpill"') && h.includes('rdVcRecordedT{&quot;time&quot;:&quot;0:42&quot;}'), true, 'Recorded · 0:42 pill');
+  eq(h.includes('rd-reader rd-recm'), true, 'record mode class on the reader');
+  const run = rd(V({ state: 'running', recN: 2, dur: '', locked: true }));
+  eq((run.match(/class="rd-s rec"/g) || []).length, 2, 'running: the sentences tapped past are underlined');
+  eq((run.match(/data-act="(rd-lang|vc-titles)"[^>]*disabled/g) || []).length, 3, 'running: chips and switch locked');
+  eq(rd(V({ titles: null })).includes('vc-titles'), false, 'no titles in that language → no switch');
+  eq(rd(V({ playing: true })).includes('data-act="vc-hear" aria-pressed="true"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect'), true, 'saved page playing: ❚❚ Pause');
+  eq(rd(V()).includes('<span>rdVcListen{}</span>'), true, 'saved page not playing: ▶ Listen');
+  const one = R.readerHtml({ T, esc, id: 'b', title: 'T', at: 1, m: 3, size: 2, shown: ['en'], langs: [langs[0]], page: { text: { en: 'x' } }, voice: V({ counts: { en: { n: 0, m: 3 } } }) });
+  eq(one.includes('rd-rchip'), true, 'record mode: the Record in row shows for a one-language book too');
+  const long = R.readerHtml({ T, esc, id: 'b', title: 'T', at: 7, m: 30, size: 2, shown: ['en'], langs, page: { text: { en: 'x' } }, voice: V({ done: [1, 2, 3, 4, 5] }) });
+  eq(long.includes('rdPage{&quot;n&quot;:7,&quot;m&quot;:30} · rdVcNRec{&quot;n&quot;:5}'), true, 'over 24 pages: Page 7 of 30 · 5 recorded');
+  const end = e => R.readerHtml({ T, esc, id: 'b', title: 'T', at: 4, m: 3, size: 2, shown: ['en'], langs, page: {},
+    voice: V({ state: 'idle', end: { n: 1, m: 3, lang: 'English', missing: [2, 3], list: '2, 3', unkept: [], ulist: '', send: null, ...e } }) });
+  eq(end({ ab: true }).includes('data-act="ab-own"'), true, 'record End: Listen in Apple Books');
+  eq(end({ ab: false }).includes('ab-own'), false, 'record End: no Apple Books button when it cannot');
+}
 console.log(`read.test: ${n} passed`);

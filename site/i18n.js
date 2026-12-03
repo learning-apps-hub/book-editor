@@ -951,6 +951,18 @@ const KEPT_TRANSLATIONS = {
   ko: { rdVcKeeping: "저장하는 중…", rdVcTryAgain: "다시 해 보기", rdVcUnkept: "이 쪽은 아직 이 기기에 저장되지 않았어요. 이 페이지를 닫지 말고 ‘다시 해 보기’를 누르세요.", rdVcBlocked: "이 쪽은 아직 이 기기에 저장되지 않았어요. 다른 Book Editor 탭을 닫고 ‘다시 해 보기’를 누르세요.", rdVcUnkept1: "{list}쪽은 아직 이 기기에 저장되지 않았어요.", rdVcUnkeptN: "{list}쪽은 아직 이 기기에 저장되지 않았어요." },
 };
 for (const code of Object.keys(UI)) Object.assign(UI[code], KEPT_EN, KEPT_TRANSLATIONS[code] || {});
+// v0.15.0 B8: what is recorded, in words (chip label, pill, page line) and the page-titles switch.
+const CLEAR_EN = { rdVcRecordedT: "Recorded · {time}", rdVcChipL: "{lang}, {n} of {m} pages recorded", rdVcNRec: "{n} recorded", rdVcTitles: "Read the page titles" };
+const CLEAR_TRANSLATIONS = {
+  zh: { rdVcRecordedT: "已录好 · {time}", rdVcChipL: "{lang}，{m} 页中已录 {n} 页", rdVcNRec: "已录 {n} 页", rdVcTitles: "读页面标题" },
+  pl: { rdVcRecordedT: "Nagrane · {time}", rdVcChipL: "{lang}, nagrano {n} z {m} stron", rdVcNRec: "nagrane: {n}", rdVcTitles: "Czytaj tytuły stron" },
+  fr: { rdVcRecordedT: "Enregistrée · {time}", rdVcChipL: "{lang}, {n} pages sur {m} enregistrées", rdVcNRec: "{n} enregistrées", rdVcTitles: "Lire les titres des pages" },
+  de: { rdVcRecordedT: "Aufgenommen · {time}", rdVcChipL: "{lang}, {n} von {m} Seiten aufgenommen", rdVcNRec: "{n} aufgenommen", rdVcTitles: "Seitentitel mitlesen" },
+  es: { rdVcRecordedT: "Grabada · {time}", rdVcChipL: "{lang}, {n} de {m} páginas grabadas", rdVcNRec: "{n} grabadas", rdVcTitles: "Leer los títulos de las páginas" },
+  ja: { rdVcRecordedT: "ろくおんずみ · {time}", rdVcChipL: "{lang}、{m}ページ中 {n}ページ ろくおんずみ", rdVcNRec: "{n}ページ ろくおんずみ", rdVcTitles: "ページの タイトルも よむ" },
+  ko: { rdVcRecordedT: "녹음함 · {time}", rdVcChipL: "{lang}, {m}쪽 중 {n}쪽 녹음함", rdVcNRec: "{n}쪽 녹음함", rdVcTitles: "쪽 제목도 읽기" },
+};
+for (const code of Object.keys(UI)) Object.assign(UI[code], CLEAR_EN, CLEAR_TRANSLATIONS[code] || {});
 // Tell the story, PR 2b: Send / Remove my voice, whose voice Listen plays, and the author's voice rows in Settings.
 const VOICE2_EN = {"vcInboxHelp": "Voices: Listen first. Add to the book lets everyone who may read it hear it.", "rdVcMe": "Me", "rdVcWho": "Whose voice", "rdVcSend": "Send my voice", "rdVcSendAgain": "Send again", "rdVcAdd": "Add my voice to the book", "rdVcSending": "Sending… {n} of {m}", "rdVcSent": "Sent. The author will add your voice to the book.", "rdVcOn": "Your voice is on the book. Everyone who reads it can hear it.", "rdVcSentT": "Sent to the author", "rdVcOnT": "Your voice is on the book", "rdVcRemove": "Remove my voice", "rdVcRemoveQ": "Remove your voice from this book?", "rdVcRemoveHelp": "It goes from this device and from the author. This cannot be undone.", "rdVcRemoveHelpLocal": "It goes from this device. This cannot be undone.", "rdVcRemovedT": "Your voice was removed", "rdVcSendFail": "Your voice could not be sent. Check the internet and try again.", "rdVcTooMany": "This book has all the voices it can hold. Ask the author.", "vcSentRow": "{name} recorded {title}", "vcPagesN": "{lang} · {n} pages", "vcAdd": "Add to the book", "vcRemove": "Remove", "vcRemoveQ": "Remove {name}'s voice from {title}?", "vcRemoveHelp": "Every page of it is deleted, and nobody can hear it any more.", "vcAddedT": "{name}'s voice is on the book now", "vcRemovedT": "Voice removed", "vcOnBook": "Voices on this book", "vcChipRemove": "Remove {name}'s voice", "vcWebm": "Recorded as WebM: it may not play on older iPhones and iPads."};
 const VOICE2_TRANSLATIONS = {
