@@ -1061,3 +1061,19 @@ export function langName(code, names) {
     return n ? n[0].toLocaleUpperCase(code) + n.slice(1) : code;
   } catch { return code; }
 }
+
+// eBooks' templates in the Layout tab's Export-to menu (B10). Template names are eBooks' own and stay as they are.
+const TPL_EN = {
+  tplGroup: 'eBooks templates', noteTemplate: 'PDF in the “{name}” template from eBook Production. The preview shows its exact pages.',
+  tplWait: 'Laying out the pages…', tplFail: 'This template could not lay out the book. Pick another one, or try again later.',
+};
+const TPL_TRANSLATIONS = {
+  zh: { tplGroup: 'eBooks 模板', noteTemplate: '用 eBook Production 的“{name}”模板做成 PDF。预览就是 PDF 里的页面。', tplWait: '正在排版…', tplFail: '这个模板没能排好这本书。请换一个，或稍后再试。' },
+  pl: { tplGroup: 'Szablony eBooks', noteTemplate: 'PDF w szablonie „{name}” z eBook Production. Podgląd pokazuje dokładnie jego strony.', tplWait: 'Układam strony…', tplFail: 'Ten szablon nie ułożył książki. Wybierz inny albo spróbuj później.' },
+  fr: { tplGroup: 'Modèles eBooks', noteTemplate: 'PDF dans le modèle « {name} » d’eBook Production. L’aperçu montre ses pages exactes.', tplWait: 'Mise en page en cours…', tplFail: 'Ce modèle n’a pas pu mettre le livre en page. Choisissez-en un autre ou réessayez plus tard.' },
+  de: { tplGroup: 'eBooks-Vorlagen', noteTemplate: 'PDF in der Vorlage „{name}“ aus eBook Production. Die Vorschau zeigt genau ihre Seiten.', tplWait: 'Seiten werden gesetzt…', tplFail: 'Diese Vorlage konnte das Buch nicht setzen. Wähle eine andere oder versuch es später.' },
+  es: { tplGroup: 'Plantillas de eBooks', noteTemplate: 'PDF con la plantilla «{name}» de eBook Production. La vista previa muestra sus páginas exactas.', tplWait: 'Maquetando las páginas…', tplFail: 'Esta plantilla no pudo maquetar el libro. Elige otra o inténtalo más tarde.' },
+  ja: { tplGroup: 'eBooks テンプレート', noteTemplate: 'eBook Production の「{name}」テンプレートで PDF を作ります。プレビューがそのままのページです。', tplWait: 'ページを組んでいます…', tplFail: 'このテンプレートでは本を組めませんでした。別のものを選ぶか、あとでもう一度試してください。' },
+  ko: { tplGroup: 'eBooks 템플릿', noteTemplate: 'eBook Production의 "{name}" 템플릿으로 PDF를 만듭니다. 미리보기가 그대로의 페이지예요.', tplWait: '페이지를 짜는 중…', tplFail: '이 템플릿으로 책을 짜지 못했어요. 다른 것을 고르거나 나중에 다시 해 보세요.' },
+};
+for (const code of Object.keys(UI)) Object.assign(UI[code], TPL_EN, TPL_TRANSLATIONS[code] || {});

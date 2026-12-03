@@ -15,6 +15,7 @@ import * as Voice from './voice.js';
 import * as VoiceIO from './voiceio.js';
 import * as Epub from './epub.js';
 import * as Make from './make.js';
+import * as TB from './template-book.js';
 import { flatMp4 } from './mp4flat.js';
 import { zipStore } from './zip.js';
 import { canPasskey, savePasskey, cancelled } from './signin/passkey.js';
@@ -1357,31 +1358,51 @@ const PV_CSS = `
 .half{position:relative}.half.on{outline:calc(4px/var(--z,.3)) solid #2F6B5E;outline-offset:-1mm;z-index:1}.body.over{outline:calc(2px/var(--z,.3)) dashed #9B2C2C}
 .pv-msg{padding:24px;font:15px Nunito,system-ui,sans-serif;color:#6B645A}`;
 
-const layoutTarget = rec => rec.layout?.target && Layout.TARGETS.some(([k]) => k === rec.layout.target) ? rec.layout.target : 'a5';
-const targetName = target => T((Layout.TARGETS.find(([k]) => k === target) || [])[1] || target);
+// A target: one of Layout.TARGETS, or 'tpl:<id>' = one of eBooks' templates (kit/templates.json; B10).
+const knownTarget = t => Layout.TARGETS.some(([k]) => k === t) || (TB.TARGET.test(t || '') && (!TB.kit() || !!TB.template(TB.idOf(t))));
+const layoutTarget = rec => rec.layout?.target && knownTarget(rec.layout.target) ? rec.layout.target : 'a5';
+const targetName = target => TB.idOf(target) ? (TB.template(TB.idOf(target))?.name || TB.idOf(target)) : T((Layout.TARGETS.find(([k]) => k === target) || [])[1] || target);
 function layoutSettings(rec, target = layoutTarget(rec)) {
-  const baseTarget = target === 'changes' ? 'custom' : target;
-  return Layout.normaliseSettings(rec.book, baseTarget, rec.layout?.settings?.[target]);
+  const baseTarget = target === 'changes' || TB.idOf(target) ? 'custom' : target;
+  const id = TB.idOf(target), saved = rec.layout?.settings?.[target];
+  return Layout.normaliseSettings(rec.book, baseTarget, saved || (id && TB.kit() ? { languages: TB.startLanguages(id, rec.book.languages) } : undefined));
 }
 function setLayout(rec, target, settings) {
   rec.layout = rec.layout || { target: 'a5', settings: {} };
   rec.layout.target = target;
-  if (target !== 'changes') rec.layout.print = target;          // the last printed look, carried in the changes file
+  if (target !== 'changes' && !TB.idOf(target)) rec.layout.print = target;   // the last printed look, carried in the changes file (templates: …811b)
   rec.layout.settings = { ...(rec.layout.settings || {}), ...(settings ? { [target]: settings } : {}) };
   queueSave();
 }
 function patchLayout(rec, patch) {
-  const target = layoutTarget(rec), next = Layout.normaliseSettings(rec.book, target === 'changes' ? 'custom' : target,
+  const target = layoutTarget(rec), next = Layout.normaliseSettings(rec.book, target === 'changes' || TB.idOf(target) ? 'custom' : target,
     Layout.mergePatch(layoutSettings(rec, target), patch));
   setLayout(rec, target, next); render();
 }
 function layoutData(rec) {
-  const settings = layoutSettings(rec);
+  const settings = layoutSettings(rec), target = layoutTarget(rec);
   const story = rec.story.map(s => ({ number: s.number,
     title: Object.fromEntries(rec.book.languages.map(l => [l, Work.value(rec, s.number, 'title', l)])),
     text: Object.fromEntries(rec.book.languages.map(l => [l, Work.value(rec, s.number, 'text', l)])) }));
   const languageMeta = Object.fromEntries(rec.book.languages.map(l => [l, langName(l, rec.book.languageNames)]));
+  if (TB.idOf(target)) return templateData(rec, target, settings, story, languageMeta);
   return Layout.buildLayout({ book: rec.book, story, settings, urls: S.mine?.urls || {}, languageMeta });
+}
+// A template layout is made in the background (pictures decoded and prepared, text measured): the last one is kept,
+// and until it is ready the Layout tab shows a waiting note in its place ({pending}), or {error} when it failed.
+const TPL = { key: '', data: null, error: null, busy: null };
+function templateData(rec, target, settings, story, languageMeta) {
+  const urls = S.mine?.urls || {};
+  const key = JSON.stringify([rec.id, target, settings.languages, story, Object.keys(urls).length]);
+  if (TPL.key === key && TPL.data) return TPL.data;
+  if (TPL.key !== key) {
+    Object.assign(TPL, { key, data: null, error: null });
+    TPL.busy = TB.buildTemplate({ book: rec.book, story, languages: settings.languages, templateId: TB.idOf(target), urls, languageMeta, bookKey: rec.id })
+      .then(d => { if (TPL.key === key) { TPL.data = d; render(); } return d; },
+        e => { console.warn('template layout failed', e); if (TPL.key === key) { TPL.error = e; render(); } throw e; });
+    TPL.busy.catch(() => {});
+  }
+  return { pending: !TPL.error, error: !!TPL.error, widthMm: 210, heightMm: 297, pages: [], sheets: null, css: '', missingTitles: [] };
 }
 // The look last picked for print, sent with the changes file (docs/book-file-format.md §2 "layout"; the author may ignore it).
 function layoutChoice(rec) {
@@ -1391,10 +1412,14 @@ function layoutChoice(rec) {
 const pdfName = (rec, target) => fileName(rec).replace(/\.changes\.json$/, '') + ` - ${targetName(target).replace(/[\\/:*?"<>|]+/g, ' ').trim()}.pdf`;
 async function exportPdf(rec) {
   if (S.exporting) return;
-  const target = layoutTarget(rec), data = layoutData(rec);
+  const target = layoutTarget(rec);
   S.exporting = true; render();
-  try { await makeAndSavePdf(rec.book, data, pdfName(rec, target)); }
-  finally { S.exporting = false; render(); }
+  try {
+    let data = layoutData(rec);
+    if (data.pending) data = await TPL.busy.catch(() => null);
+    if (!data || data.error) { toast(T('pdfFail')); return; }
+    await makeAndSavePdf(rec.book, data, pdfName(rec, target));
+  } finally { S.exporting = false; render(); }
 }
 // Make the PDF and save it (or ask, on iOS Safari); errors become a toast. Shared by My workshop and the Library.
 async function makeAndSavePdf(book, data, name) {
@@ -1443,6 +1468,11 @@ const sizeSlider = (key, value) => { const pc = Math.round((value ?? 1) * 100);
 
 function layoutSettingsPanel(rec, target, st) {
   if (target === 'changes') return '';
+  if (TB.idOf(target)) {                       // a template sets the look; the reader picks the languages
+    const langs = st.languages;
+    return `<div class="setpanel"><div class="seth">${esc(T('layoutSettings'))}</div><div class="setgrid">${layRow(T('languages'), `<span class="lchips">${rec.book.languages.map(l => { const on = langs.includes(l);
+      return `<button class="tchip" aria-pressed="${on}" data-act="lay-lang" data-code="${esc(l)}">${on ? '✓ ' : ''}${esc(langName(l, rec.book.languageNames))}</button>`; }).join('')}</span>`)}</div></div>`;
+  }
   const show = target === 'tv' ? ['languages', 'language_pages', 'body', 'main', 'covers']
     : target === 'a5' ? ['languages', 'language_pages', 'body', 'main', 'small', 'covers']
     : ['page', 'arrangement', 'languages', 'language_pages', 'body', 'main', 'small', 'covers'];
@@ -1489,6 +1519,7 @@ function layoutSettingsPanel(rec, target, st) {
 }
 
 function layoutNote(target) {
+  if (TB.idOf(target)) return T('noteTemplate', { name: targetName(target) });
   return target === 'tv' ? T('noteTv') : target === 'a5' ? T('noteA5') : target === 'changes' ? T('noteChanges') : T('noteCustom');
 }
 function overflowMap() {
@@ -1500,10 +1531,13 @@ function layoutView(rec) {
   const target = layoutTarget(rec), st = layoutSettings(rec, target), data = layoutData(rec), over = overflowMap();
   const selected = S.layoutScene[rec.id] ?? 0;
   const missing = Object.fromEntries(data.missingTitles.map(x => [x.spread, x.languages]));
-  const options = Layout.TARGETS.map(([k, key]) => `<option value="${k}" ${k === target ? 'selected' : ''}>${esc(T(key))}</option>`).join('');
+  const tpls = (TB.kit()?.templates || []).map(x => [TB.targetOf(x.id), x.name || x.id]);
+  if (TB.idOf(target) && !tpls.some(([k]) => k === target)) tpls.unshift([target, targetName(target)]);   // kit still loading
+  const options = Layout.TARGETS.map(([k, key]) => `<option value="${k}" ${k === target ? 'selected' : ''}>${esc(T(key))}</option>`).join('')
+    + (tpls.length ? `<optgroup label="${esc(T('tplGroup'))}">${tpls.map(([k, name]) => `<option value="${esc(k)}" ${k === target ? 'selected' : ''}>${esc(name)}</option>`).join('')}</optgroup>` : '');
   const exportLabel = S.exporting ? T('making') : target === 'changes' ? T(rec.sent ? (rec.sent.via === 'inbox' ? 'saveCopy' : 'saveAgain') : 'sendBack') : T('exportA');
   const card = `<section class="card xcard"><div class="xrow"><label class="xto"><span>${esc(T('exportTo'))}</span><select class="box" id="xt">${options}</select></label>
-    <button class="btn primary" data-act="layout-export" ${S.exporting ? 'disabled aria-busy="true"' : ''}>${esc(exportLabel)}</button></div><div class="xnote" role="note"><span class="xi" aria-hidden="true">i</span><div>${esc(layoutNote(target))}</div></div>
+    <button class="btn primary" data-act="layout-export" ${S.exporting || data.error ? 'disabled aria-busy="true"' : ''}>${esc(exportLabel)}</button></div><div class="xnote" role="note"><span class="xi" aria-hidden="true">i</span><div>${esc(layoutNote(target))}</div></div>
     ${layoutSettingsPanel(rec, target, st)}</section>`;
   const jump = `<div class="side"><div class="eyebrow">${esc(T('jumpTo').toLocaleUpperCase(S.ui))}</div><div class="spreadgrid" id="pv-jump">
     <button class="sq picked ${selected === 0 ? 'on' : ''}" data-act="layout-page" data-k="0" aria-label="${esc(T('cover'))}">C</button>${rec.story.map(s => {
@@ -1560,13 +1594,15 @@ function markLayoutPreview() {
   const root = PV.host?.shadowRoot, selected = S.mine?.rec ? (S.layoutScene[S.mine.rec.id] ?? 0) : 0;
   if (!root) return;
   root.querySelectorAll('[data-spread]').forEach(el => el.classList.toggle('on', +el.dataset.spread === selected));
-  root.querySelectorAll('.body').forEach(el => el.classList.toggle('over', PV.overflow.some(x => x.spread === +el.dataset.spread && x.lang === el.dataset.lang)));
+  root.querySelectorAll('.body').forEach(el => el.classList.toggle('over', PV.overflow.some(x => x.spread === spreadOf(el) && x.lang === el.dataset.lang)));
 }
+// A text box's scene: its own data-spread (Book Editor's pages) or its page's (template pages).
+const spreadOf = el => +(el.dataset.spread ?? el.closest('[data-spread]')?.dataset.spread);
 function measureLayoutPreview(key) {
   const root = PV.host?.shadowRoot;
   if (!root || PV.key !== key) return;
   const next = [...root.querySelectorAll('.body')].filter(el => el.querySelector('.flow')?.scrollHeight > el.clientHeight + 1)
-    .map(el => ({ spread: +el.dataset.spread, lang: el.dataset.lang }));
+    .map(el => ({ spread: spreadOf(el), lang: el.dataset.lang }));
   const changed = JSON.stringify(next) !== JSON.stringify(PV.overflow);
   PV.overflow = next; markLayoutPreview();
   if (changed) render();
@@ -1574,7 +1610,9 @@ function measureLayoutPreview(key) {
 function mountLayoutPreview() {
   const slot = document.getElementById('pv-slot'), rec = S.mine?.rec;
   if (!slot || !rec || S.route.tab !== 'layout') return;
-  const data = layoutData(rec), target = layoutTarget(rec), key = JSON.stringify([rec.id, target, layoutSettings(rec), rec.edits || []]);
+  if (!TB.kit() && !PV.kitAsked) { PV.kitAsked = true; TB.loadKit().then(render, e => { PV.kitAsked = false; console.warn('templates kit', e); }); }
+  const data = layoutData(rec), target = layoutTarget(rec);
+  const key = JSON.stringify([rec.id, target, layoutSettings(rec), rec.edits || [], data.pending ? 'wait' : data.error ? 'error' : TB.idOf(target) ? TPL.key : '']);
   if (!PV.host) {
     PV.host = document.createElement('div'); PV.host.className = 'pvhost'; PV.host.attachShadow({ mode: 'open' });
     PV.host.addEventListener('scroll', () => { PV.scroll = PV.host.scrollTop; });
@@ -1585,7 +1623,8 @@ function mountLayoutPreview() {
   slot.appendChild(PV.host); PV.host.scrollTop = PV.scroll;
   if (PV.key !== key) {
     PV.key = key; PV.data = data; PV.overflow = [];
-    PV.host.shadowRoot.innerHTML = `<style>${data.css}\n${PV_CSS}</style>${previewMarkup(data)}`;
+    const msg = data.pending ? T('tplWait') : data.error ? T('tplFail') : '';
+    PV.host.shadowRoot.innerHTML = `<style>${data.css}\n${PV_CSS}</style>${msg ? `<div class="pv-msg" role="status">${esc(msg)}</div>` : previewMarkup(data)}`;
     document.fonts.ready.then(() => requestAnimationFrame(() => { fitLayoutPreview(); measureLayoutPreview(key); }));
   } else { PV.data = data; fitLayoutPreview(); markLayoutPreview(); }
 }
@@ -2269,7 +2308,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const rec = S.mine?.rec, el = e.target;
   if (rec && S.route.tab === 'layout') {
-    if (el.id === 'xt') { const target = Layout.TARGETS.some(([k]) => k === el.value) ? el.value : 'a5'; setLayout(rec, target, layoutSettings(rec, target)); render(); return; }
+    if (el.id === 'xt') { const target = knownTarget(el.value) ? el.value : 'a5'; setLayout(rec, target, layoutSettings(rec, target)); render(); return; }
     if (el.matches('[data-lay-page]')) { const [w, h] = el.value.split(',').map(Number); patchLayout(rec, { page: { w, h } }); return; }
     if (el.matches('[data-lay-body]')) { patchLayout(rec, { body_pt: +el.value }); return; }
     if (el.matches('[data-lay-arr]')) {
