@@ -572,7 +572,7 @@ async function loadVoices(id, force = false) {
 function remoteTakes(id, v) {
   const out = {};
   for (const [l, x] of Object.entries(v?.langs || {})) for (const [n, p] of Object.entries(x?.pages || {}))
-    out[takeKey(l, +n)] = { ...p, src: `library/${encodeURIComponent(id)}/voices/${v.vid}/${encodeURIComponent(l)}/${n}.${p.f}` };
+    out[takeKey(l, +n)] = { ...p, src: `library/${encodeURIComponent(id)}/voices/${v.vid}/${encodeURIComponent(l)}/${n}.${p.f}?v=${encodeURIComponent(p.at || '')}` };   // ?v: a page recorded again is never the old audio from the cache
   return out;
 }
 /** The voices a reader can pick for Listen, mine first. */
@@ -605,7 +605,8 @@ function unsent(id) {
 /** The End in record mode, the Send part: { can, admin, state, pending, busy: { n, m } | null, any, ask }. */
 function sendState(id) {
   const mine = myServer(id), any = !!Object.keys(VC.takes[id] || {}).length || !!mine;
-  return { can: onServer(id), admin: !!isAdmin(), state: mine?.state || 'none', pending: unsent(id).length,
+  return { can: onServer(id), admin: !!isAdmin(), state: mine?.state || 'none',
+    pending: unsent(id).length || +(mine?.state === 'draft'),   // on the server but not sent (or recorded again after the author added it)
     busy: VC.send?.id === id ? VC.send : null, any, ask: VC.ask };
 }
 async function sendVoice(id) {
