@@ -143,7 +143,25 @@ eq([r.status, r.body.voice.state], [200, 'on'], 'author adds Ed’s voice');
 eq(await names('rita@example.com'), ['Ed:-:false', 'Rita:draft:true'], 'now Rita hears Ed (no state shown to her) and her own');
 eq((await lib(`fox/voices/${vEd}/en/1.webm`, 'rita@example.com')).status, 200, 'Rita plays Ed’s take');
 r = await post('fox', 'ed@example.com', 'send');
-eq(r.body.voice.state, 'on', 'sending again keeps an added voice on');
+eq(r.body.voice.state, 'on', 'sending again with nothing new keeps an added voice on');
+
+// ---- C1 after adding: a reader's new take reaches nobody else until the author adds it again (Larry, PR #20) ----
+r = await put('fox/en/1', 'ed@example.com', M4A, meta({ hash: 'new1' }));
+eq([r.status, r.body.voice.state], [200, 'draft'], 'Ed records page 1 again: his voice goes back to draft');
+eq(await names('rita@example.com'), ['Rita:draft:true'], 'Rita no longer gets Ed’s voice at all');
+eq((await lib(`fox/voices/${vEd}/en/1.m4a`, 'rita@example.com')).status, 404, 'Rita cannot play Ed’s new take');
+eq((await lib(`fox/voices/${vEd}/en/1.webm`, 'rita@example.com')).status, 404, '… nor the old one (gone)');
+eq((await lib(`fox/voices/${vEd}/en/1.m4a`, 'ed@example.com')).status, 200, 'Ed plays his new take');
+eq(await names('boss@example.com'), ['Ed:draft:false', 'Rita:draft:false'], 'the author sees it back in draft');
+pushes.length = 0;
+r = await post('fox', 'ed@example.com', 'send');
+eq([r.body.voice.state, pushes.length], ['sent', 1], 'Ed sends again: sent, the author is told');
+eq(await names('rita@example.com'), ['Rita:draft:true'], 'sent is not on: Rita still does not get it');
+r = await adm('boss@example.com', { id: 'fox', vid: vEd, action: 'add' });
+eq(r.body.voice.state, 'on', 'the author adds it again');
+r = await lib('fox/voices.json', 'rita@example.com');
+eq(r.body.voices.find(v => v.vid === vEd)?.langs.en.pages['1'].hash, 'new1', 'now Rita gets the new take');
+eq((await lib(`fox/voices/${vEd}/en/1.m4a`, 'rita@example.com')).status, 200, '… and plays it');
 
 // ---- An admin's own voice goes on at once ----
 await put('fox/zh/3', 'boss@example.com');
