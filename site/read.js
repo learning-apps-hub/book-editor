@@ -27,6 +27,7 @@ const ICON = {
   mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
   again: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4.5h4.5"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/></svg>',
+  books: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/><path d="M10 8.5v5l4-2.5z" fill="currentColor"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
 };
 
@@ -173,7 +174,8 @@ export function readerHtml(d) {
     body = `<section class="rd-end"><div class="rd-star" aria-hidden="true"></div><h2>${esc(T('rdEnd'))}</h2>
       <div class="rd-row"><button class="rd-big" data-act="rd-go" data-k="0">${ICON.read}<span>${esc(T('rdAgain'))}</span></button>
       <button class="rd-big soft" data-act="go" data-k="library">${esc(T('rdMyBooks'))}</button></div>
-      ${V?.offer ? `<div class="rd-row"><button class="rd-big soft rd-vrec" data-act="vc-rec-start"><i class="rd-dot" aria-hidden="true"></i><span>${esc(T('rdVcRecord'))}</span></button></div>` : ''}</section>`;
+      ${V?.offer ? `<div class="rd-row"><button class="rd-big soft rd-vrec" data-act="vc-rec-start"><i class="rd-dot" aria-hidden="true"></i><span>${esc(T('rdVcRecord'))}</span></button></div>` : ''}
+      ${V?.ab ? `<div class="rd-row"><button class="rd-big soft rd-ab" data-act="ab-open">${ICON.books}<span>${esc(T('abBtn'))}</span></button></div>` : ''}</section>`;
   } else if (at === 0) {
     body = `<section class="rd-page rd-coverpage" aria-label="${esc(T('rdCover'))}">
       <div class="rd-pic">${d.page.pic ? `<img src="${esc(d.page.pic)}" alt="">` : `<span class="rd-cv plain"><span>${esc(d.title)}</span></span>`}</div>

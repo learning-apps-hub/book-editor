@@ -13,6 +13,9 @@ import * as Pdf from './pdf.js';
 import * as Read from './read.js';
 import * as Voice from './voice.js';
 import * as VoiceIO from './voiceio.js';
+import * as Epub from './epub.js';
+import { flatMp4 } from './mp4flat.js';
+import { zipStore } from './zip.js';
 import { canPasskey, savePasskey, cancelled } from './signin/passkey.js';
 
 // ---- Library location ----
@@ -362,7 +365,7 @@ function readScreen() {
     voice = { mode: 'listen', playing: VC.play?.id === id && !VC.play.paused, offer: true,
       who: list.length > 1 ? { open: VC.who, cur: cur?.vid, list: list.map(v => ({ vid: v.vid, name: v.vid === ME_V ? T('rdVcMe') : v.name || T('someone') })) } : null };
   }
-  else if (at > m) voice = { offer: true };
+  else if (at > m) voice = { offer: true, ab: abCan(id) };
   savePlace(id, at, m);
   return Read.readerHtml({ T, esc, id, title: titleOf(book.titles, book.languages, shown[0]), at, m, page, shown, size: S.rsize, voice,
     langs: book.languages.map(l => ({ code: l, label: langName(l, book.languageNames) })), sizeOpen: S.rdSizeOpen, hint: false });
@@ -397,6 +400,7 @@ async function loadTakes(id) {
   if (S.route.view === 'read' && S.route.id === id) render();
 }
 function voiceRoute(prev, r) {
+  if (S.ab && !(r.view === 'read' && r.id === S.ab.id)) S.ab = null;                       // Apple Books sheet: only over its book
   if (VC.run && !(r.view === 'read' && r.id === VC.run.id && r.at === VC.run.at)) dropRun();   // turned the page or left: the take goes
   if (!(r.view === 'read' && prev.view === 'read' && r.id === prev.id)) { stopListen(); if (VC.on) recOff(); }
   else if (VC.play && r.at !== VC.play.at) {
@@ -690,6 +694,120 @@ function voiceRemoveSheet() {
   return `<div class="sheetbox" data-act="av-remove-no"><section class="card" role="alertdialog" aria-modal="true" aria-labelledby="vh" aria-describedby="vp" data-stop="1">
     <h2 id="vh">${esc(T('vcRemoveQ', { name: voiceWho(v), title: v.title }))}</h2><p id="vp">${esc(T('vcRemoveHelp'))}</p>
     <div class="sheetacts"><button class="btn bigbtn" data-act="av-remove-no">${esc(T('cancel'))}</button><button class="btn bigbtn danger-solid" data-act="av-remove-yes" ${S.pBusy ? 'disabled aria-busy="true"' : ''}>${esc(T('vcRemove'))}</button></div></section></div>`;
+}
+
+// ---- Listen in Apple Books (job 3, v0.14.0 B7, epub.js): what Listen plays now (the picked voice, the shown languages)
+// as a fixed-layout ePUB with Read Aloud. Made on this device: nothing new is stored on the server. Only on Apple devices,
+// where Books is. The file name, the pages and the notes come from the takes' own bytes (AAC plays in Books; Opus/WebM not).
+const appleDevice = () => /iP(ad|hone|od)|Macintosh/.test(navigator.userAgent);
+const abCan = id => appleDevice() && voiceList(id).length > 0 && listenLangs(id).length > 0;
+const abPlayable = codec => codec === 'mp4a' || (!!globalThis.BE_TEST_ANY_MP4 && !!codec);   // the QA's Chromium has no AAC encoder
+const fileSafe = s => String(s).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'book';
+async function abMake(id) {
+  const B = S.books[id];
+  if (!B?.story) return;
+  const tok = {}, story = B.story, shown = shownOf(id), heard = heardTakes(id), v = pickedVoice(id);
+  const narrator = !v ? '' : v.vid === ME_V ? acctName() || S.me?.nick || '' : v.name || '';
+  const live = () => S.ab?.tok === tok;
+  S.ab = { id, tok, step: 'making', n: 0, m: 0, who: v?.vid === ME_V ? T('rdVcMe') : narrator || T('someone'),
+    langs: shown.filter(l => hasVoiceIn(heard, [l])).map(l => langName(l, B.book.languageNames)) };
+  render();
+  try {
+    const keys = Object.keys(heard).filter(k => { const l = langOfKey(k), n = +k.slice(l.length + 1); return shown.includes(l) && n >= 1 && n <= story.length; });
+    const P = B.book.pictures || {}, want = [];
+    if (P.covers?.front) want.push(['front', P.covers.front]);
+    story.forEach((s, i) => { const k = String(s.number), p = P.colour?.[k] || P.small?.[k] || P.colouring?.[k]; if (p) want.push([i + 1, p]); });
+    if (P.covers?.back) want.push(['back', P.covers.back]);
+    S.ab.m = keys.length + want.length; render();
+    const step = () => { if (live()) { S.ab.n++; render(); } };
+    const audio = {}, playable = new Set();
+    for (const k of keys) {
+      const f = flatMp4(new Uint8Array(await (await blobOf(heard[k])).arrayBuffer()));
+      if (!live()) return;
+      if (abPlayable(f.codec)) { audio[k] = { bytes: f.bytes, dur: f.dur || heard[k].dur }; playable.add(k); }
+      step();
+    }
+    const info = Epub.plan({ story, shown, heard, playable });
+    if (!info.pages.length) { S.ab = { ...S.ab, step: 'none', info }; return render(); }
+    const pics = { pages: {} };
+    for (const [which, path] of want) {
+      const r = await fetch(B.dir + path, { credentials: 'same-origin' });
+      if (!r.ok) throw new Error('pic-' + r.status);
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      if (!live()) return;
+      const pic = { path: `img/${which === 'front' || which === 'back' ? which : 'p' + which}.${(path.split('.').pop() || 'jpg').toLowerCase()}`, bytes };
+      if (which === 'front' || which === 'back') pics[which] = pic; else pics.pages[which] = pic;
+      step();
+    }
+    const { size, cuts } = abMeasure(story, shown, pics);
+    const title = titleOf(B.book.titles, B.book.languages, shown[0]);
+    const files = Epub.epubFiles({ bookId: id, vid: v?.vid || '', title, shown, story, takes: heard, audio, pics, cuts, size, narrator,
+      labels: { cover: T('rdCover'), page: n => T('rdPage', { n, m: story.length }), play: T('abPlay') }, modified: new Date().toISOString().replace(/\.\d+Z$/, 'Z') });
+    const blob = new Blob([zipStore(files)], { type: 'application/epub+zip' });
+    if (!live()) return;
+    Object.assign(S.ab, { step: 'ready', info, blob, name: fileSafe(`${title}${narrator ? ` (${narrator})` : ''}`) + '.epub' });
+  } catch { if (!live()) return; S.ab.step = 'fail'; }
+  render();
+}
+/** The type size for the whole book and the pages cut over two sheets, measured here in a hidden 1200×800 page with the
+ *  file's own stylesheet (this is an Apple device: its fonts are the ones Books uses). 6 % of the height is kept spare. */
+function abMeasure(story, shown, pics) {
+  const host = document.createElement('div');
+  host.style.cssText = `position:fixed;left:-30000px;top:0;width:${Epub.W}px;height:${Epub.H}px;overflow:hidden;visibility:hidden;pointer-events:none`;
+  host.setAttribute('aria-hidden', 'true');
+  document.body.append(host);
+  const root = host.attachShadow({ mode: 'open' }), SPARE = 0.94;
+  const all = story.map(p => Epub.units(p, shown));
+  let css = -1;
+  const fits = (size, n, units, pic) => {
+    if (css !== size) {
+      root.innerHTML = `<style>${Epub.css(size).replace(/html, body \{/, '.bd {').replace(/\nbody \{/, '\n.bd {')}</style><div id="pg"></div>`;
+      css = size;
+    }
+    const sh = { kind: 'page', n, file: 'x', pic, units };
+    root.getElementById('pg').outerHTML = Epub.bodyHtml(sh, {}).replace(/^<body class="/, '<div id="pg" class="bd ').replace(/<\/body>$/, '</div>').replace(/<img [^>]*\/>/g, '<i></i>');
+    const box = root.querySelector('.words'), inner = root.querySelector('.in');
+    return !!inner && inner.offsetHeight <= box.clientHeight * SPARE && inner.scrollWidth <= box.clientWidth + 1;
+  };
+  try {
+    const size = Epub.pickSize(s => all.every((u, i) => fits(s, i + 1, u, pics.pages[i + 1] || null)));
+    const cuts = {};
+    all.forEach((u, i) => {
+      const n = i + 1, pic = pics.pages[n] || null;
+      if (!fits(size, n, u, pic)) cuts[n] = Epub.cutUnits(u.length, (a, b, first) => fits(size, n, u.slice(a, b), first ? pic : null));
+    });
+    return { size, cuts };
+  } finally { host.remove(); }
+}
+async function abSave() {
+  const A = S.ab;
+  if (!A?.blob) return;
+  const r = await saveFile(A.name, A.blob, 'application/epub+zip');
+  if (r === 'saved' && S.ab === A) { S.ab = null; render(); toast(T('abDone')); }
+}
+function abSheet() {
+  const A = S.ab;
+  if (!A) return '';
+  const I = A.info, what = [A.who, A.langs.join(', '), I ? T('abPages', { n: I.pages.length, m: I.pages.length + I.silent.length + I.missing.length }) : ''].filter(Boolean).join(' · ');
+  const note = (list, one, many) => list?.length ? `<p class="abnote">${esc(T(list.length === 1 ? one : many, { list: listText(list) }))}</p>` : '';
+  let body = '', acts;
+  const close = label => `<button class="btn bigbtn" data-act="ab-close">${esc(T(label))}</button>`;
+  if (A.step === 'making') {
+    body = `<p class="abbusy" role="status">${esc(T('abMaking', { n: A.n, m: A.m || '…' }))}</p>`;
+    acts = close('cancel') + `<button class="btn primary bigbtn" disabled aria-busy="true">${esc(T('abOpen'))}</button>`;
+  } else if (A.step === 'fail') {
+    body = `<p role="alert">${esc(T('abFail'))}</p>`;
+    acts = close('cancel') + `<button class="btn primary bigbtn" data-act="ab-retry">${esc(T('tryAgain'))}</button>`;
+  } else if (A.step === 'none') {
+    body = `<p role="status">${esc(T('abNone'))}</p>`;
+    acts = close('done');
+  } else {
+    body = note(I.silent, 'abSilent1', 'abSilentN') + note(I.missing, 'rdVcMissing1', 'rdVcMissingN');
+    acts = close('cancel') + `<button class="btn primary bigbtn" data-act="ab-save">${esc(T('abOpen'))}</button>`;
+  }
+  return `<div class="sheetbox" data-act="ab-close"><section class="card absheet" role="dialog" aria-modal="true" aria-labelledby="abh" data-stop="1">
+    <h2 id="abh">${esc(T('abBtn'))}</h2><p class="abwhat">${esc(what)}</p>${body}
+    <div class="sheetacts">${acts}</div>${A.step === 'ready' ? `<p class="tiny muted abhow">${esc(T(iosSafari() ? 'abHow' : 'abHowDl'))}</p>` : ''}</section></div>`;
 }
 
 const folderColour = i => `hsl(${30 + i * 140} 45% 55%)`;
@@ -1577,9 +1695,10 @@ function download(name, obj) {
 // iPadOS reports itself as a Mac; Chrome/Firefox/Edge on iOS (CriOS/FxiOS/EdgiOS) download fine and keep the link click.
 const iosSafari = () => (/iP(ad|hone|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
   && !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
-// Returns 'saved', 'cancelled', or 'ask' (the tap that started the export has run out while the PDF was made: ask for one more tap).
-async function savePdf(name, blob) {
-  const file = typeof File === 'function' && new File([blob], name, { type: 'application/pdf' });
+// Returns 'saved', 'cancelled', or 'ask' (the tap that started the export has run out while the file was made: ask for one more tap).
+const savePdf = (name, blob) => saveFile(name, blob, 'application/pdf');
+async function saveFile(name, blob, type) {
+  const file = typeof File === 'function' && new File([blob], name, { type });
   if (!iosSafari() || !file || !navigator.canShare?.({ files: [file] })) { download(name, blob); return 'saved'; }
   try { await navigator.share({ files: [file] }); return 'saved'; }
   catch (e) {
@@ -1660,7 +1779,7 @@ function render() {
   app.classList.toggle('selecting', S.selecting && r.view === 'shelf');
   app.classList.toggle('rdwrap', reading);
   const pgKey = r.view === 'read' ? `${r.id}/${r.at}` : '', pg = pgKey && pgKey === S.pgKey ? app.querySelector('.rd-page') : null, pgTop = pg?.scrollTop;
-  app.innerHTML = (r.view === 'book' || reading ? '' : header()) + main + actBar() + shelfSheet() + sendSheet() + pdfSheet() + nameSheet() + removeSheet() + inviteSheet() + accessSheet() + presetSheet() + bookRemoveSheet() + voiceRemoveSheet() + langSheet();
+  app.innerHTML = (r.view === 'book' || reading ? '' : header()) + main + actBar() + shelfSheet() + sendSheet() + pdfSheet() + nameSheet() + removeSheet() + inviteSheet() + accessSheet() + presetSheet() + bookRemoveSheet() + voiceRemoveSheet() + abSheet() + langSheet();
   const el = keep && document.getElementById(keep.id);
   if (el) {
     el.focus({ preventScroll: true });
@@ -1725,7 +1844,7 @@ document.addEventListener('click', e => {
   if (!b && S.route.view === 'read' && !VC.on) { const s = e.target.closest('.rd-s'); if (s) return listenFrom(s.dataset.l, +s.dataset.i); }
   if (!b || b.disabled) return;
   // A tap inside a sheet's card (not on a button) must not close the sheet.
-  if (['lang-close', 'sheet-close', 'name-close', 'send-close', 'pdf-close', 'p-remove-no', 'acc-close', 'ps-close', 'bk-remove-no'].includes(b.dataset.act) && b.classList.contains('sheetbox') && e.target.closest('[data-stop]')) return;
+  if (['lang-close', 'sheet-close', 'name-close', 'send-close', 'pdf-close', 'p-remove-no', 'acc-close', 'ps-close', 'bk-remove-no', 'ab-close'].includes(b.dataset.act) && b.classList.contains('sheetbox') && e.target.closest('[data-stop]')) return;
   const a = b.dataset.act, k = b.dataset.k;
   if (a === 'mark') return markTap(b);
   if (a === 'go') return go(k);
@@ -1819,6 +1938,9 @@ document.addEventListener('click', e => {
   if (a === 'add') return addBook(k);
   if (a === 'retry-lib') return loadLibrary().then(onRoute);
   if (a === 'retry-book') { delete S.books[S.route.id]; return loadBook(S.route.id); }
+  if (a === 'ab-open' || a === 'ab-retry') { stopListen(); return abMake(S.ab?.id || S.route.id); }
+  if (a === 'ab-save') return abSave();
+  if (a === 'ab-close') { S.ab = null; return render(); }
   if (a === 'pdf-close') { S.pdfReady = null; return render(); }
   if (a === 'pdf-share') return sharePdfAgain();
   if (a === 'lang-open') { S.langSheet = true; render(); return document.querySelector('.langbtn[aria-pressed="true"]')?.focus(); }
