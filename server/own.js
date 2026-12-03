@@ -54,3 +54,17 @@ export function cleanBook(text, id) {
 
 /** The photo names a book uses (same rule as own.js photosUsed). */
 export const photosOf = b => [...new Set((b.pages || []).flatMap(p => (p.frames || []).filter(f => f && f.kind === 'photo' && typeof f.photo === 'string').map(f => f.photo)))];
+
+/** At a book save: which of this book's photos leave her account, and which it names that her account lacks.
+ *  A photo the saved book no longer uses is deleted, unless it was sent after the book's last save: that is a photo sent
+ *  ahead (the device sends a new photo at once; the book that names it follows ~1.5 s later), kept until the next save.
+ *  missing: named but not held (another save took it out meanwhile, or it never arrived): the device sends it again. */
+export function prunePlan(objects, vid, id, book) {
+  const dir = `${ownPrefix(vid)}${id}/photos/`, used = new Set(photosOf(book).filter(n => PHOTO_RE.test(n)));
+  const prev = objects.find(o => o.key === bookKey(vid, id)), since = prev ? time(prev.uploaded) : -Infinity;   // first save: keep all
+  const held = objects.filter(o => o.key.startsWith(dir) && PHOTO_RE.test(o.key.slice(dir.length)));
+  const gone = held.filter(o => !used.has(o.key.slice(dir.length)) && time(o.uploaded) < since);
+  const have = new Set(held.map(o => o.key.slice(dir.length)));
+  return { drop: gone.map(o => o.key), freed: gone.reduce((s, o) => s + (o.size || 0), 0), missing: [...used].filter(n => !have.has(n)) };
+}
+const time = d => { const t = d instanceof Date ? d.getTime() : Date.parse(d || ''); return Number.isFinite(t) ? t : 0; };

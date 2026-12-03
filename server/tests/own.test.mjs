@@ -26,11 +26,11 @@ function fakeR2() {
       const obj = objs.get(k);
       if (o.onlyIf?.etagMatches && (!obj || obj.etag !== o.onlyIf.etagMatches)) return null;
       if (o.onlyIf?.uploadedBefore && obj) return null;
-      objs.set(k, { data: bytes(body), etag: 'e' + (++n), meta: o.customMetadata || {} }); return { etag: 'e' + n };
+      objs.set(k, { data: bytes(body), etag: 'e' + (++n), meta: o.customMetadata || {}, uploaded: new Date(Date.UTC(2026, 11, 3) + n * 1000) }); return { etag: 'e' + n };
     },
     async delete(k) { for (const x of [].concat(k)) objs.delete(x); },
     async list({ prefix = '' } = {}) {
-      return { objects: [...objs.keys()].filter(k => k.startsWith(prefix)).sort().map(k => ({ key: k, size: objs.get(k).data.length, customMetadata: objs.get(k).meta })), truncated: false };
+      return { objects: [...objs.keys()].filter(k => k.startsWith(prefix)).sort().map(k => ({ key: k, size: objs.get(k).data.length, customMetadata: objs.get(k).meta, uploaded: objs.get(k).uploaded })), truncated: false };
     },
     has: k => objs.has(k), keys: () => [...objs.keys()],
   };
@@ -104,10 +104,52 @@ r = await call('PUT', '/api/own/own-a1b2c3/photos/p-abc123.jpg', { as: 'ed@examp
 ok(r.status === 200 && r.body.usage.photos === 1, 'photo saved');
 r = await call('GET', '/api/own/own-a1b2c3/photos/p-abc123.jpg', { as: 'ed@example.com' });
 ok(r.res.headers.get('content-type') === 'image/jpeg' && r.res.headers.get('x-photo-size') === '3000x2000' && r.body.length === JPG.length, 'photo read back with its size');
+eq(r.res.headers.get('x-content-type-options'), 'nosniff', 'photo answer: nosniff');
+eq((await call('GET', '/api/own/own-a1b2c3', { as: 'ed@example.com' })).res.headers.get('x-content-type-options'), 'nosniff', 'book answer: nosniff');
 r = await call('PUT', '/api/own/own-a1b2c3/photos/p-abc123.jpg', { as: 'ed@example.com', raw: JPG });
 eq(r.body.usage.photos, 1, 'the same photo again is not counted twice');
 eq((await call('PUT', '/api/own/own-a1b2c3/photos/p-zzz999.jpg', { as: 'ed@example.com', raw: PNG })).status, 415, 'not a JPEG refused');
 eq((await call('GET', '/api/own/own-a1b2c3/photos/p-abc123.jpg', { as: 'rita@example.com' })).status, 404, 'another person cannot see the photo');
+
+// ---- A photo taken out of a book leaves her account (Larry C1 on PR #29) ----
+const bookWith = (changed, names) => JSON.stringify({ ...JSON.parse(book('own-c1c1c1', changed)),
+  pages: [{ id: 'pg-aaaaaa', frames: names.map(n => ({ kind: 'photo', photo: n })) }] });
+const pc = n => `own/${vEd}/own-c1c1c1/photos/${n}`;
+await call('PUT', '/api/own/own-c1c1c1/photos/p-one001.jpg', { as: 'ed@example.com', raw: JPG });
+await call('PUT', '/api/own/own-c1c1c1/photos/p-two002.jpg', { as: 'ed@example.com', raw: JPG });
+r = await call('PUT', '/api/own/own-c1c1c1', { as: 'ed@example.com', raw: bookWith('2026-12-03T13:00:00.000Z', ['p-one001.jpg', 'p-two002.jpg']) });
+ok(r.status === 200 && R2.has(pc('p-one001.jpg')) && R2.has(pc('p-two002.jpg')) && r.body.missing.length === 0, 'book with 2 photos: both kept');
+const before = r.body.usage;
+r = await call('PUT', '/api/own/own-c1c1c1', { as: 'ed@example.com', raw: bookWith('2026-12-03T13:01:00.000Z', ['p-one001.jpg']) });
+ok(r.status === 200 && R2.has(pc('p-one001.jpg')) && !R2.has(pc('p-two002.jpg')), 'photo taken out: deleted from her account');
+ok(r.body.usage.photos === before.photos - 1 && r.body.usage.bytes < before.bytes, 'and her usage drops');
+eq((await call('GET', '/api/own', { as: 'ed@example.com' })).body.usage, r.body.usage, 'usage answered = usage listed');
+// sent ahead: the device sends a new photo at once; a save that does not name it yet (made before it) keeps it
+await call('PUT', '/api/own/own-c1c1c1/photos/p-new003.jpg', { as: 'ed@example.com', raw: JPG });
+r = await call('PUT', '/api/own/own-c1c1c1', { as: 'ed@example.com', raw: bookWith('2026-12-03T13:02:00.000Z', ['p-one001.jpg']) });
+ok(R2.has(pc('p-new003.jpg')), 'a photo sent ahead of the save that names it is kept');
+r = await call('PUT', '/api/own/own-c1c1c1', { as: 'ed@example.com', raw: bookWith('2026-12-03T13:03:00.000Z', ['p-one001.jpg', 'p-new003.jpg']) });
+ok(R2.has(pc('p-new003.jpg')) && r.body.missing.length === 0, 'then the save that names it keeps it');
+// a photo sent ahead and taken out before any save named it goes at the save after
+await call('PUT', '/api/own/own-c1c1c1/photos/p-oops04.jpg', { as: 'ed@example.com', raw: JPG });
+await call('PUT', '/api/own/own-c1c1c1', { as: 'ed@example.com', raw: bookWith('2026-12-03T13:04:00.000Z', ['p-one001.jpg', 'p-new003.jpg']) });
+ok(R2.has(pc('p-oops04.jpg')), 'unnamed new photo kept through one save');
+await call('PUT', '/api/own/own-c1c1c1', { as: 'ed@example.com', raw: bookWith('2026-12-03T13:05:00.000Z', ['p-one001.jpg', 'p-new003.jpg']) });
+ok(!R2.has(pc('p-oops04.jpg')), 'and deleted at the next save');
+// named but not held: answered as missing, so the device sends it again
+await R2.delete(pc('p-new003.jpg'));
+r = await call('PUT', '/api/own/own-c1c1c1', { as: 'ed@example.com', raw: bookWith('2026-12-03T13:06:00.000Z', ['p-one001.jpg', 'p-new003.jpg']) });
+eq(r.body.missing, ['p-new003.jpg'], 'a named photo the account lacks comes back as missing');
+// an older copy (409) deletes nothing; another book's photos are never touched
+await R2.put(`own/${vEd}/own-d1d1d1/photos/p-keep05.jpg`, JPG);
+eq((await call('PUT', '/api/own/own-c1c1c1', { as: 'ed@example.com', raw: bookWith('2026-12-03T12:00:00.000Z', []) })).status, 409, 'older copy refused');
+ok(R2.has(pc('p-one001.jpg')) && R2.has(`own/${vEd}/own-d1d1d1/photos/p-keep05.jpg`), 'older copy deletes nothing; other books untouched');
+for (const k of R2.keys().filter(k => k.includes('own-c1c1c1') || k.includes('own-d1d1d1'))) await R2.delete(k);
+// plan rules on their own: no earlier save → keep every photo; odd names ignored
+{ const objs = [{ key: pc('p-aaa111.jpg'), size: 3, uploaded: new Date(5) }];
+  eq(O.prunePlan(objs, vEd, 'own-c1c1c1', JSON.parse(bookWith('2026-12-03T13:00:00.000Z', []))).drop, [], 'first save: nothing deleted');
+  const withBook = [...objs, { key: `own/${vEd}/own-c1c1c1/book.json`, size: 9, uploaded: new Date(10) }];
+  eq(O.prunePlan(withBook, vEd, 'own-c1c1c1', JSON.parse(bookWith('2026-12-03T13:00:00.000Z', ['../x.jpg']))), { drop: [pc('p-aaa111.jpg')], freed: 3, missing: [] }, 'odd photo names ignored'); }
 
 // ---- Limits ----
 for (let i = 0; i < 49; i++) await R2.put(`own/${vEd}/own-x${String(i).padStart(5, '0')}/book.json`, '{}', { customMetadata: { changed: '2026-01-01T00:00:00Z' } });

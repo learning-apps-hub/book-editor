@@ -4,6 +4,7 @@
 // A book in an account carries acct = that email on this device: signed in, she sees hers and the ones in no account yet;
 // another person's books on a shared device stay hidden and are never sent to her account.
 // A photo sent to the account is marked up: true on this device, so a photo that did not go (offline) goes at the next sync.
+// A photo taken out of a book leaves her account at the book's next save (server/own.js prunePlan).
 import * as Shelf from './shelf.js';
 
 let D = null, onChange = () => {};
@@ -80,11 +81,20 @@ export async function sync() {
 
 async function sendBook(rec) {
   const { acct, ...body } = rec;
+  let d;
   try {
-    took(await (await call('PUT', `${BASE}/${rec.id}`, JSON.stringify(body), { 'content-type': 'application/json' })).json());
+    d = await (await call('PUT', `${BASE}/${rec.id}`, JSON.stringify(body), { 'content-type': 'application/json' })).json();
+    took(d);
   } catch (e) {
     if (e.status === 409) return;          // another device saved it later: the next sync brings that copy down
     throw e;
+  }
+  // The account takes photos out of a book as it is saved; one this book names but the account lacks goes again.
+  for (const name of d.missing || []) {
+    const p = await Shelf.photoGet(rec.id, name).catch(() => null);
+    if (!p?.blob) continue;
+    await Shelf.photoPut(rec.id, name, { ...p, up: false });   // not sent: the next sync tries again if this fails
+    await sendPhoto(rec.id, name, p);
   }
   if (acct !== SY.who.email) await Shelf.ownPut({ ...rec, acct: SY.who.email });
   SY.state = 'acct';
