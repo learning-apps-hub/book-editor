@@ -39,7 +39,18 @@ EXTRAS = [
     {'id': 'x-old', 'settings': {'picture_style': 'lineart', 'small_pictures': False, 'covers': {'front': 'line', 'back': 'grey'},
                                  'languages': ['zh', 'en', 'xx'], 'formats': ['pptx', 'pdf']}},
     {'id': 'x-epub', 'settings': {'formats': ['epub'], 'language_pages': 'separate', 'page': {'w': 100, 'h': 100}}},
-    {'id': 'x-parts', 'settings': {'parts': {'song': {'font': 'nunito', 'size_pt': 15}, 'bad': 'x'}, 'title_pt': 20}},
+    {'id': 'x-parts', 'settings': {'parts': {'song': {'font': 'nunito', 'size_pt': 15, 'colour': 'aa3300', 'align': 'center',
+                                                       'place': 'picture-top'}, 'body': {'size_pt': 99, 'align': 'justify', 'place': 'picture-bottom'},
+                                              'Bad': {'colour': '123456'}, 'bad': 'x'}, 'title_pt': 20,
+                                    'covers': {'name': True}}},
+    {'id': 'x-over-parts', 'settings': {'arrangement': 'picture_text', 'pictures': {'main': 'colouring'},
+                                        'parts': {'song': {'place': 'picture-top', 'font': 'andika'},
+                                                  'body': {'place': 'picture-bottom', 'colour': '123456'}},
+                                        'theme': {'font': 'nunito'}}},
+    # no main pictures in a booklet: odd page counts, so The End gets blank pages after it
+    {'id': 'x-booklet-nomain', 'settings': {'page': {'w': 297, 'h': 210}, 'arrangement': 'booklet', 'pictures': {'main': 'none'},
+                                            'language_pages': 'separate'}},
+    {'id': 'x-square', 'settings': {'page': {'w': 180, 'h': 180}, 'body_pt': 13}},
 ]
 
 WORDS = ['moss', 'pebble', 'lantern', 'kettle', 'ribbon', 'meadow', 'button', 'puddle', 'cloud', 'teapot', 'acorn', 'feather']
@@ -53,14 +64,16 @@ def text(code, n, long=False):
     return ' '.join(WORDS[(i * 5 + n) % len(WORDS)] for i in range(k)).capitalize() + '.'
 
 
-def book_spec(name, codes, n, ratio, vignettes, back, parts=(), long=(), main=(), lineart=()):
+def book_spec(name, codes, n, ratio, vignettes, back, parts=(), long=(), main=(), lineart=(), child=None, own=None):
     spreads = []
     for i in range(1, n + 1):
         sp = {'number': i, 'title': {c: f'{c.upper()} part {i}' for c in codes},
               'text': {c: text(c, i, i in long) for c in codes}}
         if i in parts:
-            sp['parts'] = [{'part': 'song', 'text': {c: sp['text'][c][:30] for c in codes}},
-                           {'part': 'body', 'text': {c: sp['text'][c][30:] for c in codes}}]
+            # split at a word, so the parts still add up to the text and eBooks prints them
+            cut = {c: sp['text'][c].index(' ', 25) for c in codes}
+            sp['parts'] = [{'part': 'song', 'text': {c: sp['text'][c][:cut[c]] for c in codes}},
+                           {'part': 'body', 'text': {c: sp['text'][c][cut[c] + 1:] for c in codes}}]
         spreads.append(sp)
     art = {'cover.png': (300, 424)}
     for i in range(1, n + 1):
@@ -73,15 +86,21 @@ def book_spec(name, codes, n, ratio, vignettes, back, parts=(), long=(), main=()
         art['back-cover.png'] = back
         art['lineart/back-cover.png'] = back
     art['lineart/cover.png'] = (300, 424)
-    return {'name': name, 'codes': codes, 'title': {c: f'{c.upper()} {name} book' for c in codes}, 'spreads': spreads, 'art': art}
+    title = {c: f'{c.upper()} <{name}> & "book"' for c in codes}
+    if name == 'c':
+        title = {}          # no title: the cover and title page print no lines
+    return {'name': name, 'codes': codes, 'title': title, 'spreads': spreads, 'art': art, 'child': child, 'own': own}
 
 
 BOOKS = [
     book_spec('a', ['en', 'zh', 'pl'], 4, (300, 400), [1, 3], (210, 297), lineart=[1]),
-    book_spec('b', ['en', 'fr'], 3, (400, 300), [1, 2], None, parts=[2], main=[3]),
+    book_spec('b', ['en', 'fr'], 3, (400, 300), [1, 2], None, parts=[2], main=[3], child='Mo & "Li"'),
     book_spec('c', ['zh'], 2, (300, 300), [1, 2], (400, 200), long=[1]),
     # Three Latin columns with the same words: equal room, so the middle column takes the small picture.
-    book_spec('d', ['en', 'fr', 'de'], 2, (300, 400), [1, 2], (297, 420)),
+    # ... and its own layout.json over the series (labels shown, a heading left, pages not plain white).
+    book_spec('d', ['en', 'fr', 'de'], 3, (300, 400), [1, 2], (297, 420),
+              own={'template': {'right_page': {'show_labels': True, 'heading_align': 'left', 'plain_white': False}},
+                   'sizes_pt': {'label': 11}}),
 ]
 
 
@@ -138,11 +157,14 @@ with tempfile.TemporaryDirectory() as tmp:
         (bd / 'source/layouts').mkdir(parents=True)
         (bd / 'artwork/lineart').mkdir(parents=True)
         (bd / 'source/page-text.json').write_text(json.dumps(b['spreads'], ensure_ascii=False), 'utf-8')
-        (bd / 'source/book.json').write_text(json.dumps({'title': b['title']}, ensure_ascii=False), 'utf-8')
+        if b['own']:
+            (bd / 'source/layout.json').write_text(json.dumps(b['own']), 'utf-8')
+        meta = {'title': b['title']} | ({'child_name': b['child']} if b['child'] else {})
+        (bd / 'source/book.json').write_text(json.dumps(meta, ensure_ascii=False), 'utf-8')
         for f, (w, h) in b['art'].items():
             Image.new('RGB', (w, h), (200, 180, 160)).save(bd / 'artwork' / f)
         art = {re.sub(r'\.png$', '', f): list(wh) for f, wh in b['art'].items()}
-        out['books'].append({'name': b['name'], 'codes': b['codes'], 'title': b['title'], 'spreads': b['spreads'],
+        out['books'].append({'name': b['name'], 'codes': b['codes'], 'title': b['title'], 'child_name': b['child'], 'own': b['own'], 'spreads': b['spreads'],
                              'art': art, 'series': series})
         for t in templates + EXTRAS:
             (bd / 'source/layouts' / f'{t["id"]}.json').write_text(
@@ -153,7 +175,9 @@ with tempfile.TemporaryDirectory() as tmp:
                                  'art_ratio': book._art_ratio(), 's': book.s,
                                  'pages': [page_out(p) for p in book.pages], 'missing': book.missing,
                                  'misfit': book.misfit, 'need': measured[0] if measured else [],
-                                 'vignettes': {str(k): v for k, v in book.vignettes.items()}})
+                                 'vignettes': {str(k): v for k, v in book.vignettes.items()},
+                                 'css': book.css(lambda f: 'font:' + f),
+                                 'markup': [book.page_markup(p, lambda path: 'img:' + logical(path)) for p in book.pages]})
 
 OUT.parent.mkdir(parents=True, exist_ok=True)
 OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(',', ':')) + '\n')
