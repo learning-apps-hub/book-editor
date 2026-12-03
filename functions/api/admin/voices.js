@@ -1,5 +1,5 @@
 // /api/admin/voices — readers' recorded voices on Library books (Tell the story; server/voice.js), for the author.
-//   GET                                   → { voices: [{ id, title, vid, name, email, state, at, sentAt, langs: { <lang>: pages } }] }
+//   GET                                   → { voices: [{ id, title, vid, name, email, state, at, sentAt, takes, webm, langs: { <lang>: pages } }] }
 //                                           newest first; drafts included (the author may see one being made)
 //   POST { id, vid, action: 'add' }       → state 'on': everyone who may read the book can hear it
 //   POST { id, vid, action: 'remove' }    → the voice and every take of it are deleted
@@ -12,6 +12,7 @@ import { voicesOf, changeVoice, takeCount, voicesPrefix, VID_RE } from '../../..
 const titleOf = b => b.titles?.[b.languages?.[0]] || Object.values(b.titles || {})[0] || b.id;
 const row = (b, d) => ({ id: b.id, title: titleOf(b), vid: d.vid, name: d.by?.name || '', email: d.by?.email || '', state: d.state,
   at: d.at, ...(d.sentAt ? { sentAt: d.sentAt } : {}), takes: takeCount(d),
+  webm: Object.values(d.langs || {}).some(x => Object.values(x?.pages || {}).some(p => p?.f === 'webm')),   // may not play on older iPads
   langs: Object.fromEntries(Object.entries(d.langs || {}).map(([l, x]) => [l, Object.keys(x?.pages || {}).length])) });
 
 export async function onRequestGet({ request, env }) {

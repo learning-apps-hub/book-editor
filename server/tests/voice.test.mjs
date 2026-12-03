@@ -133,6 +133,7 @@ eq((await post('fox', 'ed@example.com', 'bogus')).status, 400, 'unknown action')
 r = await adm('boss@example.com');
 eq(r.body.voices.map(v => [v.name, v.email, v.state, v.title, v.takes, v.langs]).sort(), [['Ed', 'ed@example.com', 'sent', 'The Fox', 1, { en: 1 }], ['Rita', 'rita@example.com', 'draft', 'The Fox', 1, { en: 1 }]],
   'author: every voice with who and how much');
+eq(r.body.voices.find(v => v.name === 'Ed').webm, true, 'author: a voice with a WebM take says so (may not play on older iPads)');
 eq((await adm('ed@example.com')).status, 403, 'readers cannot list voices');
 eq((await adm('ed@example.com', { id: 'fox', vid: vEd, action: 'add' })).status, 403, 'readers cannot add');
 eq((await adm('boss@example.com', { id: 'fox', vid: 'zz', action: 'add' })).status, 400, 'bad voice id');

@@ -87,12 +87,31 @@ export function player() {
   }
   return audio;
 }
+/** Called inside the tap, before anything waits: a voice from the server is fetched first, and iOS only lets an element
+ *  play later when a tap already started it once. A tenth of a second of silence (a WAV made here) does that. */
+let silent = null, quiet = false;
+/** True while the unlock silence is the source: its 'ended' / 'error' are not a take's. */
+export const isSilent = () => quiet;
+export function unlock() {
+  const a = player();
+  if (!a.paused) return;
+  if (!silent) {
+    const n = 800, b = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+    b.setUint32(24, 8000, true); b.setUint32(28, 16000, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, n * 2, true);
+    silent = new Blob([b.buffer], { type: 'audio/wav' });
+  }
+  if (url) URL.revokeObjectURL(url);
+  url = URL.createObjectURL(silent);
+  a.src = url; quiet = true;
+  a.play().catch(() => {});
+}
 /** Play a take from second `from`. Resolves when it starts; the caller listens for 'ended' / 'error' on player(). */
 export async function play(blob, from = 0) {
   const a = player();
   if (url) URL.revokeObjectURL(url);
   url = URL.createObjectURL(blob);
-  a.src = url;
+  a.src = url; quiet = false;
   if (from > 0) {
     await new Promise(res => { a.addEventListener('loadedmetadata', res, { once: true }); a.addEventListener('error', res, { once: true }); });
     try { a.currentTime = from; } catch { /* not seekable yet: start from 0 */ }

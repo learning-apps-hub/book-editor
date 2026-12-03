@@ -46,7 +46,8 @@ const S = {
   rdMenu: null, rdSizeOpen: false, rdHintOff: {}, libPdf: null,     // libPdf: id of the Library book whose PDF is being made
   // Tell the story: record mode on, the language recorded per book, this device's takes per book, the take being recorded,
   // what Listen is playing, the lit sentence, a line for the reader (i18n key)
-  vc: { on: false, lang: {}, takes: {}, run: null, play: null, lit: null, err: '', busy: false, tok: 0 },
+  vc: { on: false, lang: {}, takes: {}, run: null, play: null, lit: null, err: '', busy: false, tok: 0,
+    voices: {}, pick: {}, blobs: {}, who: false, send: null, ask: false },   // PR 2b: this book's voices on the server, Send / Remove
   theme: null, toyBusy: null,                                  // { id, base, slots } while a holiday scene is on (loadTheme); toyBusy: book id
   route: { view: 'library' },
   shelf: null, folders: [], shelfError: null, covers: {},      // shelf: book records from this device
@@ -340,7 +341,7 @@ function readScreen() {
   const shown0 = Read.shownLangs(book.languages, { device: S.shown[id], preset: entry.story, ui: S.ui });
   const rl = VC.on ? recLang(id, book, shown0) : null, shown = rl ? [rl] : shown0;   // record mode: one language
   // ▶ only where it can play: this page (the cover: page 1) has a voice in a shown language. Nothing dead on screen.
-  const takes = VC.takes[id] || {}, listen = !rl && at <= m && shown.some(l => takes[takeKey(l, Math.max(1, at))]);
+  const takes = VC.takes[id] || {}, heard = rl ? {} : heardTakes(id), listen = !rl && at <= m && shown.some(l => heard[takeKey(l, Math.max(1, at))]);
   const src = path => path ? B.dir + path : '';
   let page = { pic: src(P.covers?.front) };
   if (at >= 1 && at <= m) {
@@ -355,8 +356,12 @@ function readScreen() {
     const state = at === 0 ? 'cover' : run ? 'running' : take ? 'saved' : !page.sent?.[rl]?.length ? 'empty' : 'idle';
     voice = { mode: 'record', state, done, last: !!run && run.i >= run.n - 1, time: run ? Voice.clock(run.r.elapsed()) : '',
       note: VC.err || (state === 'saved' && Voice.takeFit(take, story[at - 1], rl) !== 'ok' ? 'rdVcChanged' : ''),
-      end: { n: done.length, m: done.length + missing.length, lang: langName(rl, book.languageNames), missing, list: listText(missing) } };
-  } else if (listen) voice = { mode: 'listen', playing: VC.play?.id === id && !VC.play.paused, offer: true };
+      end: { n: done.length, m: done.length + missing.length, lang: langName(rl, book.languageNames), missing, list: listText(missing), send: sendState(id) } };
+  } else if (listen) {
+    const list = voiceList(id), cur = pickedVoice(id);
+    voice = { mode: 'listen', playing: VC.play?.id === id && !VC.play.paused, offer: true,
+      who: list.length > 1 ? { open: VC.who, cur: cur?.vid, list: list.map(v => ({ vid: v.vid, name: v.vid === ME_V ? T('rdVcMe') : v.name || T('someone') })) } : null };
+  }
   else if (at > m) voice = { offer: true };
   savePlace(id, at, m);
   return Read.readerHtml({ T, esc, id, title: titleOf(book.titles, book.languages, shown[0]), at, m, page, shown, size: S.rsize, voice,
@@ -375,7 +380,8 @@ function checkFit() {
 const VC = S.vc;
 const takeKey = (l, at) => `${l}/${at}`;
 const recLang = (id, book, shown) => book.languages.includes(VC.lang[id]) ? VC.lang[id] : shown[0];
-const hasVoiceIn = (id, langs) => Object.keys(VC.takes[id] || {}).some(k => langs.includes(k.split('/')[0]));
+const langOfKey = k => k.slice(0, k.lastIndexOf('/'));
+const hasVoiceIn = (takes, langs) => Object.keys(takes).some(k => langs.includes(langOfKey(k)));
 const readAt = () => Math.min(S.route.at, (S.books[S.route.id]?.story?.length ?? 0) + 1);
 const shownOf = id => Read.shownLangs(S.books[id].book.languages, { device: S.shown[id], preset: libEntry(id)?.story, ui: S.ui });
 const recLangOf = id => recLang(id, S.books[id].book, shownOf(id));
@@ -396,7 +402,8 @@ function voiceRoute(prev, r) {
   else if (VC.play && r.at !== VC.play.at) {
     if (VC.play.paused || VC.play.once) stopListen(); else listenPage(r.at, 0);           // turned by hand or by itself: read on
   }
-  if (r.view === 'read' && r.id) loadTakes(r.id);
+  if (!(r.view === 'read' && r.id === prev.id)) VC.who = false;
+  if (r.view === 'read' && r.id) { loadTakes(r.id); loadVoices(r.id); }
 }
 // The lit sentence: classes only, no re-render (the page keeps its scroll); kept in view, smoothly unless motion is reduced.
 function paintLit() {
@@ -413,15 +420,16 @@ function paintLit() {
 }
 // ---- Listen ----
 let raf = 0;
-function listenStart(id, at, langs, li = 0, from = null, once = false) {
-  VC.play = { id, at, langs, li, once, paused: false };
+function listenStart(id, at, langs, li = 0, from = null, once = false, own = false) {
+  VoiceIO.unlock();                                                                    // inside the tap: iOS lets this element play on
+  VC.play = { id, at, langs, li, once, paused: false, takes: own ? VC.takes[id] || {} : heardTakes(id) };
   if (at === 0) return go(`read/${encodeURIComponent(id)}/1`, true);                   // ▶ on the cover: page 1 and read
   return listenPage(at, li, from);
 }
 async function listenPage(at, li, from = null) {
   const P = VC.play, story = P && S.books[P.id]?.story;
   if (!story) return stopListen();
-  const takes = VC.takes[P.id] || {};
+  const takes = P.takes;
   while (li < P.langs.length && !takes[takeKey(P.langs[li], at)]) li++;
   if (at < 1 || at > story.length || li >= P.langs.length) { stopListen(); return render(); }   // The End, or a page with no voice
   const l = P.langs[li], take = takes[takeKey(l, at)], page = story[at - 1], sent = Voice.pageSentences(page, l);
@@ -430,8 +438,12 @@ async function listenPage(at, li, from = null) {
   const t0 = from != null && starts ? starts[from] || 0 : 0, tok = ++VC.tok;
   VC.lit = { l, i: starts ? Voice.sentenceAt(starts, t0) : -1 };
   render();
-  try { await VoiceIO.play(take.blob, t0); }
-  catch { if (tok === VC.tok && VC.play === P) { stopListen(); render(); toast(T('rdVcCantPlay')); } return; }
+  try {
+    const blob = await blobOf(take);
+    if (tok !== VC.tok || VC.play !== P) return;                                        // stopped or moved on while it loaded
+    await VoiceIO.play(blob, t0);
+    const nx = takes[takeKey(l, at + 1)]; if (nx?.src) blobOf(nx).catch(() => {});       // the next page is ready when this one ends
+  } catch { if (tok === VC.tok && VC.play === P) { stopListen(); render(); toast(T('rdVcCantPlay')); } return; }
   VoiceIO.keepAwake(true);
   tick();
 }
@@ -455,23 +467,23 @@ function stopListen() {
 function listenEnded() {
   const P = VC.play;
   if (!P) return;
-  const takes = VC.takes[P.id] || {};
-  if (P.langs.slice(P.li + 1).some(l => takes[takeKey(l, P.at)])) return listenPage(P.at, P.li + 1);   // the next shown language
+  if (P.langs.slice(P.li + 1).some(l => P.takes[takeKey(l, P.at)])) return listenPage(P.at, P.li + 1);   // the next shown language
   if (P.once) { stopListen(); return render(); }
   VC.lit = null; paintLit(); cancelAnimationFrame(raf);
   P.turning = setTimeout(() => { if (VC.play === P) go(`read/${encodeURIComponent(P.id)}/${P.at + 1}`, true); }, 700);   // a short beat, then turn
 }
-VoiceIO.player().addEventListener('ended', listenEnded);
-VoiceIO.player().addEventListener('error', () => { if (VC.play && !VC.play.paused) { stopListen(); render(); toast(T('rdVcCantPlay')); } });
+VoiceIO.player().addEventListener('ended', () => { if (!VoiceIO.isSilent()) listenEnded(); });   // not the unlock silence
+VoiceIO.player().addEventListener('error', () => { if (VC.play && !VC.play.paused && !VoiceIO.isSilent()) { stopListen(); render(); toast(T('rdVcCantPlay')); } });
 /** The shown languages that have a voice on this book, in the order shown. */
 function listenLangs(id) {
-  return shownOf(id).filter(l => hasVoiceIn(id, [l]));
+  const heard = heardTakes(id);
+  return shownOf(id).filter(l => hasVoiceIn(heard, [l]));
 }
 function listenTap() {
   const id = S.route.id, at = readAt(), P = VC.play;
   if (P && P.at === at) {
     P.paused = !P.paused;
-    if (P.paused) { VoiceIO.player().pause(); cancelAnimationFrame(raf); } else { VoiceIO.player().play().catch(() => {}); tick(); }
+    if (P.paused) { VoiceIO.player().pause(); cancelAnimationFrame(raf); } else { VoiceIO.player().play().catch(() => {}); tick(); }   // a tap: no unlock needed
     return render();
   }
   stopListen();
@@ -479,7 +491,7 @@ function listenTap() {
 }
 function listenFrom(l, i) {                                     // a tap on a sentence: read from there
   const id = S.route.id, at = readAt(), langs = listenLangs(id);
-  if (!VC.takes[id]?.[takeKey(l, at)] || !langs.includes(l)) return;
+  if (!heardTakes(id)[takeKey(l, at)] || !langs.includes(l)) return;
   stopListen();
   listenStart(id, at, langs, langs.indexOf(l), i);
 }
@@ -538,6 +550,146 @@ async function recDone(limit = false) {
     if (limit) toast(T('rdVcFull'));
   }
   render();
+}
+
+// ---- Voices on the server (PR 2b): a Library book's voices.json; the voice Listen plays; Send / Remove my voice ----
+// Listen plays one voice at a time: "Me" (this device's takes over the ones I sent) or a voice the author added to the book.
+// Admins also hear a sent voice they opened from Sent back. The sample book and a copy without a server: this device only.
+const ME_V = 'me';
+const onServer = id => !S.sample && S.libBase === 'library/' && !!libEntry(id);
+const myServer = id => (VC.voices[id] || []).find(v => v.mine) || null;
+const isAdmin = () => S.acct && S.acct !== 'none' && S.acct.role === 'admin';
+async function loadVoices(id, force = false) {
+  if (!onServer(id) || (VC.voices[id] && !force)) return;
+  VC.voices[id] ||= [];
+  try {
+    const r = await fetch(`library/${encodeURIComponent(id)}/voices.json`, { cache: 'no-store', credentials: 'same-origin' });
+    if (r.ok) VC.voices[id] = (await r.json()).voices || [];
+  } catch { /* offline: this device's takes only */ }
+  if (S.route.view === 'read' && S.route.id === id) render();
+}
+/** One voice's pages as takes: { 'lang/page': { dur, marks, n, hash, src } } (the take itself is fetched when it plays). */
+function remoteTakes(id, v) {
+  const out = {};
+  for (const [l, x] of Object.entries(v?.langs || {})) for (const [n, p] of Object.entries(x?.pages || {}))
+    out[takeKey(l, +n)] = { ...p, src: `library/${encodeURIComponent(id)}/voices/${v.vid}/${encodeURIComponent(l)}/${n}.${p.f}?v=${encodeURIComponent(p.at || '')}` };   // ?v: a page recorded again is never the old audio from the cache
+  return out;
+}
+/** The voices a reader can pick for Listen, mine first. */
+function voiceList(id) {
+  const mine = myServer(id), out = [];
+  if (Object.keys(VC.takes[id] || {}).length || Object.keys(remoteTakes(id, mine)).length) out.push({ vid: ME_V });
+  for (const v of VC.voices[id] || []) if (!v.mine && (!v.state || v.state === 'on' || v.vid === VC.pick[id])) out.push(v);
+  return out;
+}
+function pickedVoice(id) {
+  const list = voiceList(id), want = VC.pick[id] || store.get('be.vc.' + id);
+  return list.find(v => v.vid === want) || list[0] || null;
+}
+function heardTakes(id) {
+  const v = pickedVoice(id);
+  if (!v) return {};
+  return v.vid === ME_V ? { ...remoteTakes(id, myServer(id)), ...(VC.takes[id] || {}) } : remoteTakes(id, v);
+}
+function blobOf(take) {
+  if (take.blob) return Promise.resolve(take.blob);
+  return VC.blobs[take.src] ||= fetch(take.src, { credentials: 'same-origin' })
+    .then(r => { if (!r.ok) throw new Error('voice-' + r.status); return r.blob(); })
+    .catch(e => { delete VC.blobs[take.src]; throw e; });
+}
+/** My takes on this device that the server does not have yet (all of them when the server has no voice of mine). */
+function unsent(id) {
+  const all = Object.entries(VC.takes[id] || {}), mine = myServer(id);
+  return mine ? all.filter(([, t]) => !t.up) : all;
+}
+/** The End in record mode, the Send part: { can, admin, state, pending, busy: { n, m } | null, any, ask }. */
+function sendState(id) {
+  const mine = myServer(id), any = !!Object.keys(VC.takes[id] || {}).length || !!mine;
+  return { can: onServer(id), admin: !!isAdmin(), state: mine?.state || 'none',
+    pending: unsent(id).length || +(mine?.state === 'draft'),   // on the server but not sent (or recorded again after the author added it)
+    busy: VC.send?.id === id ? VC.send : null, any, ask: VC.ask };
+}
+async function sendVoice(id) {
+  if (VC.send || !onServer(id)) return;
+  const todo = unsent(id);
+  VC.send = { id, n: 0, m: todo.length }; render();
+  try {
+    for (const [k, t] of todo) {
+      const l = langOfKey(k), n = +k.slice(l.length + 1);
+      const meta = { dur: t.dur, marks: t.marks.map(x => Math.min(x, t.dur)), n: t.n, hash: t.hash };
+      const r = await fetch(`api/voice/${encodeURIComponent(id)}/${encodeURIComponent(l)}/${n}`, { method: 'PUT', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'content-type': t.mime || 'application/octet-stream', 'x-voice-meta': encodeURIComponent(JSON.stringify(meta)) }, body: t.blob });
+      if (!r.ok) { const d = await r.json().catch(() => ({})); throw fail(d.error || 'upload'); }
+      t.up = true;
+      try { await VoiceIO.saveTake(id, l, n, t); } catch { /* sent; only the mark on this device is lost */ }
+      VC.send.n++; render();
+    }
+    await api('POST', `api/voice/${encodeURIComponent(id)}`, { action: 'send' });
+    toast(T(isAdmin() ? 'rdVcOnT' : 'rdVcSentT'));
+  } catch (e) {
+    toast(T(e.code === 'too-many-voices' || e.code === 'too-many-takes' ? 'rdVcTooMany' : 'rdVcSendFail'));
+  }
+  VC.send = null;
+  await loadVoices(id, true);
+  render();
+}
+async function removeVoice(id) {
+  if (VC.send) return;
+  VC.send = { id, n: 0, m: 0 };
+  try { if (myServer(id)) await api('POST', `api/voice/${encodeURIComponent(id)}`, { action: 'remove' }); }
+  catch (e) { VC.send = null; VC.ask = false; toast(T('rdVcSendFail')); return render(); }
+  stopListen();
+  for (const k of Object.keys(VC.takes[id] || {})) {
+    const l = langOfKey(k);
+    try { await VoiceIO.dropTake(id, l, +k.slice(l.length + 1)); } catch { /* no IndexedDB here: nothing was kept */ }
+  }
+  VC.takes[id] = {}; VC.send = null; VC.ask = false;
+  if (onServer(id)) await loadVoices(id, true);
+  toast(T('rdVcRemovedT'));
+  render();
+}
+// ---- Admin: voices readers sent (Settings → Sent back) and voices on each Library book (Library books) ----
+async function loadAdminVoices() {
+  try { S.aVoices = (await api('GET', 'api/admin/voices')).voices; S.aVoicesErr = null; } catch (e) { S.aVoicesErr = e.code; }
+  render();
+}
+async function adminVoice(id, vid, action) {
+  const v = S.aVoices?.find(x => x.id === id && x.vid === vid);
+  if (!v || S.pBusy) return;
+  S.pBusy = true; render();
+  try {
+    await api('POST', 'api/admin/voices', { id, vid, action });
+    if (action === 'add') toast(T('vcAddedT', { name: v.name || T('someone') }));
+    else { toast(T('vcRemovedT')); S.avRemove = null; }
+    delete VC.voices[id];
+  } catch (e) { toast(errText(e.code)); }
+  S.pBusy = false;
+  await loadAdminVoices();
+}
+const voiceWho = v => v.name || T('someone');
+function voiceRows() {
+  const rows = (S.aVoices || []).filter(v => v.state === 'sent');
+  return rows.map(v => {
+    const b = S.aBooks?.find(x => x.id === v.id), langs = Object.entries(v.langs || {}).filter(([, n]) => n)
+      .map(([l, n]) => T('vcPagesN', { lang: langName(l, b?.languageNames), n })).join(' · ');
+    return `<li class="prs vcrow"><div class="pm"><b>🎤 ${esc(T('vcSentRow', { name: voiceWho(v), title: v.title }))}</b>
+      <span class="muted">${esc(langs)}</span>
+      <span class="tags"><span class="muted tiny">${esc(new Date(v.sentAt || v.at).toLocaleString(S.ui))}</span></span>
+      ${v.webm ? `<span class="muted tiny">${esc(T('vcWebm'))}</span>` : ''}</div>
+      <div class="pa"><button class="btn" data-act="av-listen" data-k="${esc(v.id)}" data-v="${esc(v.vid)}">${esc(T('rdVcListen'))}</button><button class="btn primary" data-act="av-add" data-k="${esc(v.id)}" data-v="${esc(v.vid)}" ${S.pBusy ? 'disabled' : ''}>${esc(T('vcAdd'))}</button><button class="btn danger" data-act="av-remove" data-k="${esc(v.id)}" data-v="${esc(v.vid)}" ${S.pBusy ? 'disabled' : ''}>${esc(T('vcRemove'))}</button></div></li>`;
+  });
+}
+function bookVoiceChips(id) {
+  const on = (S.aVoices || []).filter(v => v.id === id && v.state === 'on');
+  return on.length ? `<span class="tags vctags" role="group" aria-label="${esc(T('vcOnBook'))}">${on.map(v =>
+    `<button class="chip vchip" data-act="av-remove" data-k="${esc(id)}" data-v="${esc(v.vid)}" aria-label="${esc(T('vcChipRemove', { name: voiceWho(v) }))}">🎤 ${esc(voiceWho(v))} <span aria-hidden="true">✕</span></button>`).join('')}</span>` : '';
+}
+function voiceRemoveSheet() {
+  const R = S.avRemove, v = R && S.aVoices?.find(x => x.id === R.id && x.vid === R.vid);
+  if (!v || S.route.view !== 'settings') return '';
+  return `<div class="sheetbox" data-act="av-remove-no"><section class="card" role="alertdialog" aria-modal="true" aria-labelledby="vh" aria-describedby="vp" data-stop="1">
+    <h2 id="vh">${esc(T('vcRemoveQ', { name: voiceWho(v), title: v.title }))}</h2><p id="vp">${esc(T('vcRemoveHelp'))}</p>
+    <div class="sheetacts"><button class="btn bigbtn" data-act="av-remove-no">${esc(T('cancel'))}</button><button class="btn bigbtn danger-solid" data-act="av-remove-yes" ${S.pBusy ? 'disabled aria-busy="true"' : ''}>${esc(T('vcRemove'))}</button></div></section></div>`;
 }
 
 const folderColour = i => `hsl(${30 + i * 140} 45% 55%)`;
@@ -649,9 +801,9 @@ async function api(method, path, body) {
 }
 const errText = code => UI.en['err_' + String(code).replace(/-/g, '_')] ? T('err_' + code.replace(/-/g, '_')) : T('saveFail');
 async function loadAccount() {
-  if (S.acct && S.acct !== 'none') { if (S.acct.role === 'admin') { if (!S.people) loadPeople(); loadAdminBooks(); loadInbox(); } return; }
+  if (S.acct && S.acct !== 'none') { if (S.acct.role === 'admin') { if (!S.people) loadPeople(); loadAdminBooks(); loadInbox(); loadAdminVoices(); } return; }
   try { S.acct = await api('GET', 'api/me'); } catch { S.acct = 'none'; }
-  if (S.acct !== 'none' && S.acct.role === 'admin') { loadAdminBooks(); loadInbox(); return loadPeople(); }
+  if (S.acct !== 'none' && S.acct.role === 'admin') { loadAdminBooks(); loadInbox(); loadAdminVoices(); return loadPeople(); }
   render();
 }
 async function loadPeople() {
@@ -843,7 +995,7 @@ function booksCard() {
   else list = `<ul class="plist">${S.aBooks.slice().sort((x, y) => String(y.shared).localeCompare(String(x.shared))).map(b => `<li class="prs bkrow">
       ${b.cover ? `<img class="bkthumb" src="${esc('library/' + b.cover)}" alt="" loading="lazy">` : '<span class="bkthumb"></span>'}
       <div class="pm"><b>${esc(bookTitle(b))}</b><span class="muted tiny">${esc(T('versionN', { n: b.bookVersion }))} · ${esc((b.languages || []).map(l => langName(l, b.languageNames)).join(' · '))} · ${esc(sizeText(b.bytes || 0))}</span>
-        <span class="tags"><span class="chip">${esc(accessLine(b))}</span></span></div>
+        <span class="tags"><span class="chip">${esc(accessLine(b))}</span></span>${bookVoiceChips(b.id)}</div>
       <div class="pa"><button class="btn" data-act="bk-access" data-k="${esc(b.id)}">${esc(T('bkAccess'))}</button><button class="btn danger" data-act="bk-remove" data-k="${esc(b.id)}">${esc(T('bkRemove'))}</button></div></li>`).join('')}</ul>`;
   return `<section class="card setcard"><h2>${esc(T('booksT'))}</h2><p class="muted">${esc(T('booksHelp'))}</p>${add}${list}</section>`;
 }
@@ -936,14 +1088,15 @@ async function inboxDone(key) {
 }
 function inboxCard() {
   let list;
+  const vrows = voiceRows(), count = (S.inbox?.length || 0) + vrows.length;
   if (S.inboxErr) list = problem2(errText(S.inboxErr));
   else if (!S.inbox) list = `<div class="loading">${esc(T('loading'))}</div>`;
-  else if (!S.inbox.length) list = `<p class="muted">${esc(T('inboxEmpty'))}</p>`;
-  else list = `<ul class="plist">${S.inbox.map(x => `<li class="prs"><div class="pm"><b>${esc(x.title || x.id)}</b>
+  else if (!count) list = `<p class="muted">${esc(T('inboxEmpty'))}</p>`;
+  else list = `<ul class="plist">${vrows.join('')}${S.inbox.map(x => `<li class="prs"><div class="pm"><b>${esc(x.title || x.id)}</b>
       <span class="muted">${esc(x.name || x.from)}${x.name ? ` <span class="mail">· ${esc(x.from)}</span>` : ''}</span>
       <span class="tags"><span class="chip ${x.kind === 'final' ? 'good' : 'warn'}">${esc(T(x.kind === 'final' ? 'ibFinal' : 'ibRewrite', { n: x.kind === 'final' ? x.round : x.round + 1 }))}</span><span class="muted tiny">${esc(new Date(x.at).toLocaleString(S.ui))}</span></span></div>
       <div class="pa"><a class="btn" href="${esc('api/admin/inbox?key=' + encodeURIComponent(x.key))}" download>${esc(T('ibGet'))}</a><button class="btn" data-act="ib-done" data-k="${esc(x.key)}" ${S.pBusy ? 'disabled' : ''}>${esc(T('ibDone'))}</button></div></li>`).join('')}</ul>`;
-  return `<section class="card setcard"><h2>${esc(T('inboxT'))}${S.inbox?.length ? ` <span class="chip">${S.inbox.length}</span>` : ''}</h2><p class="muted">${esc(T('inboxHelp'))}</p>${list}</section>`;
+  return `<section class="card setcard"><h2>${esc(T('inboxT'))}${count ? ` <span class="chip">${count}</span>` : ''}</h2><p class="muted">${esc(T('inboxHelp'))}</p>${vrows.length ? `<p class="muted">${esc(T('vcInboxHelp'))}</p>` : ''}${list}${S.aVoicesErr ? problem2(errText(S.aVoicesErr)) : ''}</section>`;
 }
 const passChip = p => p.passkey ? `<span class="chip good">${esc(T('chipPasskey'))}</span>`
   : p.inviteUntil && Date.parse(p.inviteUntil) > Date.now() ? `<span class="chip warn">${esc(T('chipInvite'))}</span>`
@@ -1507,7 +1660,7 @@ function render() {
   app.classList.toggle('selecting', S.selecting && r.view === 'shelf');
   app.classList.toggle('rdwrap', reading);
   const pgKey = r.view === 'read' ? `${r.id}/${r.at}` : '', pg = pgKey && pgKey === S.pgKey ? app.querySelector('.rd-page') : null, pgTop = pg?.scrollTop;
-  app.innerHTML = (r.view === 'book' || reading ? '' : header()) + main + actBar() + shelfSheet() + sendSheet() + pdfSheet() + nameSheet() + removeSheet() + inviteSheet() + accessSheet() + presetSheet() + bookRemoveSheet() + langSheet();
+  app.innerHTML = (r.view === 'book' || reading ? '' : header()) + main + actBar() + shelfSheet() + sendSheet() + pdfSheet() + nameSheet() + removeSheet() + inviteSheet() + accessSheet() + presetSheet() + bookRemoveSheet() + voiceRemoveSheet() + langSheet();
   const el = keep && document.getElementById(keep.id);
   if (el) {
     el.focus({ preventScroll: true });
@@ -1624,7 +1777,7 @@ document.addEventListener('click', e => {
   if (a === 'vc-done') return recDone();
   if (a === 'vc-cancel') { dropRun(); return render(); }
   if (a === 'vc-play') return listenTap();
-  if (a === 'vc-hear') { stopListen(); return listenStart(S.route.id, readAt(), [recLangOf(S.route.id)], 0, null, true); }
+  if (a === 'vc-hear') { stopListen(); return listenStart(S.route.id, readAt(), [recLangOf(S.route.id)], 0, null, true, true); }
   if (a === 'vc-rec-start') {                                  // The End: "Record my voice", from the first page without one
     const id = S.route.id;
     recOn();
@@ -1634,8 +1787,19 @@ document.addEventListener('click', e => {
     const id = S.route.id, l = recLangOf(id);
     recOff();
     if (!shownOf(id).includes(l)) { S.shown[id] = [l]; store.set('be.shown', JSON.stringify(S.shown)); }
-    return listenStart(id, 0, [l]);
+    return listenStart(id, 0, [l], 0, null, false, true);
   }
+  if (a === 'vc-who') { VC.who = !VC.who; return render(); }
+  if (a === 'vc-pick') { VC.who = false; stopListen(); VC.pick[S.route.id] = k; store.set('be.vc.' + S.route.id, k); return render(); }
+  if (a === 'vc-send') return sendVoice(S.route.id);
+  if (a === 'vc-remove') { VC.ask = true; render(); return document.querySelector('[data-act="vc-remove-no"]')?.focus(); }
+  if (a === 'vc-remove-no') { VC.ask = false; return render(); }
+  if (a === 'vc-remove-yes') return removeVoice(S.route.id);
+  if (a === 'av-listen') { VC.pick[k] = b.dataset.v; return go(`read/${encodeURIComponent(k)}/1`); }
+  if (a === 'av-add') return adminVoice(k, b.dataset.v, 'add');
+  if (a === 'av-remove') { S.avRemove = { id: k, vid: b.dataset.v }; render(); return document.querySelector('[data-act="av-remove-no"].btn')?.focus(); }
+  if (a === 'av-remove-no') { S.avRemove = null; return render(); }
+  if (a === 'av-remove-yes') return adminVoice(S.avRemove?.id, S.avRemove?.vid, 'remove');
   if (a === 'rd-lang' && VC.on) { dropRun(); VC.lang[S.route.id] = k; VC.err = VoiceIO.support(); return render(); }
   if (a === 'rd-lang') {
     const id = S.route.id, langs = S.books[id]?.book?.languages || [];
@@ -1858,6 +2022,8 @@ document.addEventListener('submit', e => { if (e.target.id === 'f-pass') { e.pre
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && S.pdfReady) { S.pdfReady = null; return render(); }
   if (e.key === 'Escape' && S.langSheet) { S.langSheet = false; render(); return; }
+  if (e.key === 'Escape' && S.avRemove) { S.avRemove = null; return render(); }
+  if (e.key === 'Escape' && S.route.view === 'read' && (VC.who || VC.ask)) { VC.who = false; VC.ask = false; return render(); }
   if (e.key === 'Escape' && S.pop && S.route.view === 'book') { S.pop = null; getSelection()?.removeAllRanges(); return render(); }
   if (e.key === 'Escape' && S.sendAsk && S.route.view === 'book') { S.sendAsk = null; render(); return document.querySelector('[data-act="ask-send"]')?.focus(); }
   if (e.key === 'Escape' && S.sheet) return closeSheet();
