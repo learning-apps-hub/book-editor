@@ -1,16 +1,17 @@
 // My shelf: the user's own copies of Library books, kept only in this browser (IndexedDB).
 // Books are ~10–20 MB with pictures, too big for localStorage. Nothing here is ever uploaded.
 //
-// Stores (database "book-editor", version 1):
+// Stores (database "book-editor", version 2):
 //   books  keyPath id      { id, bookVersion, fingerprint, titles, languages, book, story, folder, added, opened,
 //                            edits, comments, note, sent, changed }   (see work.js)
 //   files  key [id, path]  Blob (pictures, as listed in book.json "pictures")
 //   meta   key 'folders'   [folder names, in the order they were made]
+//   voice  key [id, lang, page]  { blob, mime, dur, marks, n, hash, at, up }   the reader's own recorded voice (voiceio.js, v2)
 
-const NAME = 'book-editor', VERSION = 1;
+const NAME = 'book-editor', VERSION = 2;
 let dbp = null;
 
-function db() {
+export function db() {
   if (!dbp) dbp = new Promise((resolve, reject) => {
     if (!('indexedDB' in self)) return reject(Object.assign(new Error('no IndexedDB'), { name: 'NoStorage' }));
     const r = indexedDB.open(NAME, VERSION);
@@ -19,6 +20,7 @@ function db() {
       if (!d.objectStoreNames.contains('books')) d.createObjectStore('books', { keyPath: 'id' });
       if (!d.objectStoreNames.contains('files')) d.createObjectStore('files');
       if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta');
+      if (!d.objectStoreNames.contains('voice')) d.createObjectStore('voice');
     };
     r.onsuccess = () => {
       const d = r.result;

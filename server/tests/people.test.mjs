@@ -158,7 +158,7 @@ m = await mw(await req('GET', '/signin/', { accept: 'text/html' }));
 { const h = m.res.headers;
   ok(/default-src 'self'/.test(h.get('content-security-policy') || '') && /frame-ancestors 'none'/.test(h.get('content-security-policy')) && !/unsafe-eval'/.test(h.get('content-security-policy').replace("'wasm-unsafe-eval'", '')),
     'CSP on open pages: own files only, no eval');
-  ok(h.get('strict-transport-security') && h.get('x-frame-options') === 'DENY' && h.get('x-content-type-options') === 'nosniff' && /microphone=\(\)/.test(h.get('permissions-policy')), 'HSTS, frames, sniffing, permissions'); }
+  ok(h.get('strict-transport-security') && h.get('x-frame-options') === 'DENY' && h.get('x-content-type-options') === 'nosniff' && /microphone=\(self\)/.test(h.get('permissions-policy')), 'HSTS, frames, sniffing, permissions'); }
 m = await mw(await req('GET', '/', { as: 'boss@example.com', accept: 'text/html' }));
 ok(/default-src 'self'/.test(m.res.headers.get('content-security-policy') || ''), 'CSP on the app too');
 
