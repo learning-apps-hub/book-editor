@@ -53,7 +53,7 @@ const S = {
   vc: { on: false, lang: {}, takes: {}, run: null, play: null, lit: null, err: '', busy: false, tok: 0,
     pend: {}, tkFail: {},   // B8: takes not yet confirmed kept { id: { 'l/at': { take, state: 'saving' | 'unkept', why } } }; books whose takes did not load
     voices: {}, pick: {}, blobs: {}, who: false, send: null, ask: false },   // PR 2b: this book's voices on the server, Send / Remove
-  theme: null, toyBusy: null,                                  // { id, base, slots } while a holiday scene is on (loadTheme); toyBusy: book id
+  theme: null, toyBusy: null, guide: null, gdFresh: false,                                  // { id, base, slots } while a holiday scene is on (loadTheme); toyBusy: book id
   route: { view: 'library' },
   shelf: null, folders: [], shelfError: null, covers: {},      // shelf: book records from this device
   adding: null,                                                // { id, n, m } while a book is copied in
@@ -301,7 +301,10 @@ function readHome() {
   };
   const books = lib.map(view);
   const k = Read.pickKeep(lib, S.places), kb = k && books.find(b => b.id === k.id);
-  const scene = S.theme ? Read.sceneHtml({ T, esc, ...S.theme, books }) : '';
+  // Santa's tour stops (row …8115): a stop whose button this person does not have is left out
+  const stops = Read.GUIDE_STOPS.filter(x => x === 'shelf' ? books.length > 0 : x === 'read' ? !!kb : x === 'more' ? books.some(b => b.menu) : true);
+  const guide = S.theme ? { at: S.guide ? S.guide.at : null, stops, name: S.acct && S.acct !== 'none' ? S.acct.name : '', editor: canWorkshop(), fresh: S.gdFresh } : null;
+  const scene = S.theme ? Read.sceneHtml({ T, esc, ...S.theme, books, guide }) : '';
   return Read.homeHtml({ T, esc, name: S.acct && S.acct !== 'none' ? S.acct.name : '', books, menuFor: S.rdMenu, scene,
     keep: kb ? { ...k, title: kb.title, cover: kb.cover } : null, workshop: canWorkshop(), uiName: UI[S.ui].name, sample: S.sample ? T('sample') : '' });
 }
@@ -326,6 +329,7 @@ async function loadTheme() {
     const base = `themes/${t.id}/`, slots = await getJson(base + 'slots.json');
     document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: base + 'theme.css' }));
     S.theme = { id: t.id, base, slots };
+    if ((slots.wide?.guide || slots.tall?.guide) && store.get('be.guide') !== 'seen') S.guide = { at: 0 };   // first open on this device: Santa says hello (row …8115)
     if (S.route.view === 'library') render();
   } catch { /* no scene */ }
 }
@@ -1846,6 +1850,10 @@ function render() {
     checkFit(); paintLit();
   }
   S.pgKey = pgKey;
+  // Santa's stop: a soft ring on the thing he talks about (row …8115)
+  const gs = r.view === 'library' && app.querySelector('.gd-bub')?.dataset.stop;
+  const ring = { shelf: '.sc-bk, .rd-shelf .rd-open', read: '.rd-keep .rd-big', lang: '[data-act="lang-open"]', more: '.rd-more' }[gs];
+  if (ring) app.querySelector(ring)?.classList.add('gd-ring');
   // The Library ⋯ menu: under a narrow cover in the first column the right-anchored menu would run past the left edge, so
   // anchor it left. Done here, not in the click handler, so every re-render with the menu open keeps it (Larry, PR #13).
   const menu = r.view === 'library' && S.rdMenu && app.querySelector('.rd-menu');
@@ -1936,6 +1944,15 @@ document.addEventListener('click', e => {
   if (a === 'rd-menu') {
     S.rdMenu = S.rdMenu === k ? null : k; render();
     return document.querySelector('.rd-menu [role="menuitem"]')?.focus();
+  }
+  // Santa, the guide (row …8115): Show me → the stops → the end; Not now, ✕ and Bye send him to his seat; a tap on him starts again
+  if (a === 'gd-show' || a === 'gd-next' || a === 'gd-start') {
+    S.guide = { at: a === 'gd-start' ? 1 : (S.guide?.at || 0) + 1 }; S.gdFresh = false; render();
+    return document.querySelector('.gd-bub [data-gdf]')?.focus({ preventScroll: true });
+  }
+  if (a === 'gd-sit') {
+    S.guide = null; S.gdFresh = true; store.set('be.guide', 'seen'); render(); S.gdFresh = false;
+    return document.querySelector('.sc-gd-sit')?.focus({ preventScroll: true });
   }
   if (a === 'rd-aa') { S.rdSizeOpen = !S.rdSizeOpen; return render(); }
   if (a === 'rd-size') { S.rsize = Math.min(Read.SIZES.length - 1, Math.max(0, S.rsize + (+k))); store.set('be.rsize', String(S.rsize)); return render(); }

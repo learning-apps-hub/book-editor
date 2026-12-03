@@ -174,7 +174,27 @@
     "licence": "CC-BY-4.0",
     "source": "https://sketchfab.com/3d-models/stylized-christmas-pack-ea57b1cc9a1644229d2b1aef1901ca3a"
    }
-  ]
+  ],
+  "guide": {
+   "wave": {
+    "x": 46.3,
+    "y": 35.4,
+    "w": 15.35,
+    "h": 50.6
+   },
+   "talk": {
+    "x": 46.55,
+    "y": 35.4,
+    "w": 16.3,
+    "h": 50.6
+   },
+   "sit": {
+    "x": 60.25,
+    "y": 44.4,
+    "w": 12.5,
+    "h": 38
+   }
+  }
  },
  "tall": {
   "size": [
@@ -328,6 +348,26 @@
     "licence": "CC-BY-4.0",
     "source": "https://sketchfab.com/3d-models/stylized-christmas-pack-ea57b1cc9a1644229d2b1aef1901ca3a"
    }
-  ]
+  ],
+  "guide": {
+   "wave": {
+    "x": 29.74,
+    "y": 32.9,
+    "w": 43.59,
+    "h": 56.77
+   },
+   "talk": {
+    "x": 30.6,
+    "y": 32.9,
+    "w": 46.41,
+    "h": 56.77
+   },
+   "sit": {
+    "x": 0,
+    "y": 37.28,
+    "w": 35.73,
+    "h": 48.29
+   }
+  }
  }
 }
