@@ -1,7 +1,7 @@
 /* The frames editor (eBooks v2.48.0, 'Create new layout', row …81b5; DESIGN.md §5).
    One self-standing file: no use of the app's state, so Book Editor can take it as it is.
 
-   FrameEditor.mount(root, {model, langs, history, onChange, uploadPhoto, onError}) -> editor
+   FrameEditor.mount(root, {model, langs, history, onChange, uploadPhoto, onError, words}) -> editor
      root     the (shadow) root holding the Preview's `.pg.frames` pages (frames.py page_html)
      model    the Preview's `frames` data: page {w, h}, pages, hidden_spreads, margin_mm,
               bleed_mm, limits, designs, pictures {"<page>/<frame>": {w, h}}, text_max
@@ -13,6 +13,9 @@
               saves, then draws the Preview again and mounts the editor on it)
      uploadPhoto(file) -> Promise<{photo, w, h}>: the host shrinks, sends and names it
      onError(message)
+     words    optional {key: text}: the host's own words for the editor's labels, menus and messages
+              (any subset; English for the rest). FrameEditor.words lists every key in English;
+              {n}, {lang} and {what} in a text are filled in. Plain text, never HTML.
    editor.undo(), editor.redo(), editor.canUndo(), editor.canRedo(), editor.destroy().
 
    Moving and resizing snap to the grid, the margins and the page centre; a picture frame
@@ -41,7 +44,7 @@
     '.pg.frames .fr.text.blank { outline: ' + px(1) + ' dashed #B9B0A2; }',
     '.pg.frames .fr .lg[contenteditable] { outline: none; min-height: 1.2em; white-space: pre-wrap; cursor: text; }',
     '.pg.frames .fr .lg[contenteditable]:empty::before { content: attr(data-ph); color: #9C948A; font-style: italic; }',
-    '.pg.frames .fr.fe-soft::before { content: "Small picture: may print soft"; position: absolute; left: 0; bottom: 0; z-index: 5;',
+    '.pg.frames .fr.fe-soft::before { content: attr(data-soft); position: absolute; left: 0; bottom: 0; z-index: 5;',
     '  font: 700 ' + px(11) + '/1.3 system-ui, sans-serif; color: #fff; background: #8A5A00; padding: ' + px(2) + ' ' + px(6) + '; }',
     '.fe-h { position: absolute; width: ' + px(12) + '; height: ' + px(12) + '; margin: ' + px(-6) + ' 0 0 ' + px(-6) + '; box-sizing: border-box;',
     '  background: #fff; border: ' + px(2) + ' solid #2F6B5E; border-radius: 50%; touch-action: none; }',
@@ -92,8 +95,32 @@
     return [Math.min(Math.max(w / 2 - cx * pw, w - pw), 0), Math.min(Math.max(h / 2 - cy * ph, h - ph), 0), pw, ph];
   }
 
+  // Every word the editor shows. A host passes its own as o.words (any subset; English for the rest).
+  // {n} and {lang} are filled in. FrameEditor.words lists the keys with their English.
+  var WORDS = {
+    addPage: '+ Add page', pictureFrame: 'Picture frame', emptyPictureFrame: 'Empty picture frame: add a picture',
+    textBox: 'Text box', zoom: 'Zoom', dragPicture: 'Drag the picture to place it', done: 'Done',
+    addPicture: 'Add a picture', changePicture: 'Change picture', crop: 'Crop',
+    fill: 'Fill', fit: 'Fit', fillFrame: 'Fill the frame', showWhole: 'Show the whole picture',
+    useBookPicture: "Use the book's picture", title: 'Title', text: 'Text', titleOrText: 'Title or text size',
+    alignLeft: 'Left', alignCentre: 'Centre', alignRight: 'Right', colour: 'Colour', textColour: 'Text colour',
+    useStoryWords: "Use the story's words", size: 'Size…', delete: 'Delete',
+    left: 'Left', top: 'Top', width: 'Width', height: 'Height', inMm: '{what} (mm)',
+    frontCover: 'Front cover', backCover: 'Back cover', spreadPage: 'Spread {n}’s picture and words', yourPage: 'Your page',
+    design: 'Design', addPictureFrame: '+ Picture', addTextBox: '+ Text', background: 'Background',
+    backgroundColour: 'Background colour', moreForPage: 'More for this page',
+    maxPictures: 'A page holds at most {n} picture frames', maxTexts: 'A page holds at most {n} text boxes',
+    duplicate: 'Duplicate', moveUp: 'Move up', moveDown: 'Move down',
+    firstInside: 'It is the first inside page', lastInside: 'It is the last inside page',
+    everyPage: 'Use this arrangement on every inside page', deletePage: 'Delete page',
+    typeWords: 'Type the {lang} words', langWords: '{lang} words',
+    textMax: 'A text box takes {n} characters per language', jpegPng: 'A picture is a JPEG or a PNG',
+    smallPicture: 'Small picture: may print soft'
+  };
+
   function Ed(root, o) {
     this.root = root; this.o = o; this.m = o.model;
+    this.words = Object.assign({}, WORDS, o.words || {});
     this.W = this.m.page.w; this.H = this.m.page.h;
     this.pages = clone(this.m.pages); this.hidden = clone(this.m.hidden_spreads || []);
     this.pics = clone(this.m.pictures || {});
@@ -121,13 +148,13 @@
       wrap.appendChild(box); box.appendChild(pg); box.appendChild(ov);
       if (page.role !== 'back') {
         var add = document.createElement('button'); add.className = 'fe-add'; add.dataset.fe = 'addpage';
-        add.textContent = '+ Add page'; wrap.appendChild(add);
+        add.textContent = self.t('addPage'); wrap.appendChild(add);
       }
       pg.querySelectorAll('.fr').forEach(function (el) {
         el.tabIndex = 0;
         var f = self.frame(id, el.dataset.fr);
         el.setAttribute('role', 'button');
-        el.setAttribute('aria-label', f && f.kind === 'photo' ? (el.classList.contains('empty') ? 'Empty picture frame: add a picture' : 'Picture frame') : 'Text box');
+        el.setAttribute('aria-label', self.t(f && f.kind === 'photo' ? (el.classList.contains('empty') ? 'emptyPictureFrame' : 'pictureFrame') : 'textBox'));
         self._soft(id, el.dataset.fr);
       });
     });
@@ -172,6 +199,9 @@
     this.changed(true);
   };
   P.count = function (page, kind) { return page.frames.filter(function (f) { return f.kind === kind; }).length; };
+  // A word (t) or the same, safe inside HTML (h); vars fill {n}, {lang}, {what}.
+  P.t = function (k, v) { var w = String(this.words[k] != null ? this.words[k] : WORDS[k]); return v ? w.replace(/\{(\w+)\}/g, function (m, x) { return x in v ? v[x] : m; }) : w; };
+  P.h = function (k, v) { return esc(this.t(k, v)); };
   P.err = function (m) { if (this.o.onError) this.o.onError(m); };
 
   // frames.py clamp: the smallest size, a picture up to the bleed, a text box inside the margins.
@@ -246,6 +276,7 @@
     var sz = f.photo && this.pics[pid + '/' + fid], soft = false;
     if (sz) { var b = cropBox(f.w, f.h, sz.w, sz.h, f.fit, f.crop); soft = sz.w / (b[2] / 25.4) < 200; }
     el.classList.toggle('fe-soft', soft);
+    if (soft) el.dataset.soft = this.t('smallPicture'); else delete el.dataset.soft;
   };
 
   // ---------- selection, handles and the frame's bar ----------
@@ -278,7 +309,7 @@
       });
     }
     var bar = document.createElement('div'); bar.className = 'fe-bar'; bar.setAttribute('role', 'toolbar');
-    bar.setAttribute('aria-label', f.kind === 'photo' ? 'Picture frame' : 'Text box');
+    bar.setAttribute('aria-label', this.t(f.kind === 'photo' ? 'pictureFrame' : 'textBox'));
     bar.innerHTML = this.barHtml(f);
     ov.appendChild(bar);
     // Above the frame; below it when there is no room; inside the page at worst. A finger's gap
@@ -289,29 +320,30 @@
       : f.y + f.h / 2 - bh / 2) + 'mm';
   };
   P.barHtml = function (f) {
+    var self = this, h = function (k, v) { return self.h(k, v); };
     var B = function (act, label, more) { return '<button type="button" data-fe="' + act + '"' + (more || '') + '>' + label + '</button>'; };
     var sep = '<span class="fe-sep"></span>', out = '';
     if (this.mode === 'crop') {
-      return '<label>Zoom <input type="range" min="1" max="4" step="0.05" data-fe="zoom" value="' + ((f.crop || {}).zoom || 1) + '" aria-label="Zoom"></label>'
-        + '<span class="tiny">Drag the picture to place it</span>' + B('cropdone', 'Done');
+      return '<label>' + h('zoom') + ' <input type="range" min="1" max="4" step="0.05" data-fe="zoom" value="' + ((f.crop || {}).zoom || 1) + '" aria-label="' + h('zoom') + '"></label>'
+        + '<span class="tiny">' + h('dragPicture') + '</span>' + B('cropdone', h('done'));
     }
     if (f.kind === 'photo') {
       var has = !!(f.photo || f.art), pic = !!this.el(this.sel.page, f.id).querySelector('img');
-      out += B('pick', pic ? 'Change picture' : 'Add a picture');
-      if (pic) out += B('crop', 'Crop') + B('fit', f.fit === 'contain' ? 'Fill' : 'Fit', ' title="' + (f.fit === 'contain' ? 'Fill the frame' : 'Show the whole picture') + '"');
-      if (f.photo && f.art) out += B('bookpic', "Use the book's picture");
+      out += B('pick', h(pic ? 'changePicture' : 'addPicture'));
+      if (pic) out += B('crop', h('crop')) + B('fit', h(f.fit === 'contain' ? 'fill' : 'fit'), ' title="' + h(f.fit === 'contain' ? 'fillFrame' : 'showWhole') + '"');
+      if (f.photo && f.art) out += B('bookpic', h('useBookPicture'));
     } else {
-      out += B('style', f.style === 'title' ? 'Title' : 'Text', ' title="Title or text size"')
-        + B('al-left', '⟸', ' aria-label="Left" aria-pressed="' + (f.align === 'left') + '"')
-        + B('al-center', '≡', ' aria-label="Centre" aria-pressed="' + (f.align === 'center') + '"')
-        + B('al-right', '⟹', ' aria-label="Right" aria-pressed="' + (f.align === 'right') + '"')
-        + '<label title="Colour"><input type="color" data-fe="colour" aria-label="Text colour" value="' + esc(f.colour || '#3A3530') + '"></label>';
-      if (f.from && f.text && Object.keys(f.text).length) out += B('storywords', "Use the story's words");
+      out += B('style', h(f.style === 'title' ? 'title' : 'text'), ' title="' + h('titleOrText') + '"')
+        + B('al-left', '⟸', ' aria-label="' + h('alignLeft') + '" aria-pressed="' + (f.align === 'left') + '"')
+        + B('al-center', '≡', ' aria-label="' + h('alignCentre') + '" aria-pressed="' + (f.align === 'center') + '"')
+        + B('al-right', '⟹', ' aria-label="' + h('alignRight') + '" aria-pressed="' + (f.align === 'right') + '"')
+        + '<label title="' + h('colour') + '"><input type="color" data-fe="colour" aria-label="' + h('textColour') + '" value="' + esc(f.colour || '#3A3530') + '"></label>';
+      if (f.from && f.text && Object.keys(f.text).length) out += B('storywords', h('useStoryWords'));
     }
-    out += sep + B('size', 'Size…', ' aria-expanded="' + !!this.sizeOpen + '"') + B('del', 'Delete', ' class="fe-del"');
+    out += sep + B('size', h('size'), ' aria-expanded="' + !!this.sizeOpen + '"') + B('del', h('delete'), ' class="fe-del"');
     if (this.sizeOpen) {
-      var N = function (k, l) { return '<label>' + l + ' (mm)<input type="number" step="0.5" data-fe="num" data-k="' + k + '" value="' + f[k] + '"></label>'; };
-      out += '<div class="fe-size">' + N('x', 'Left') + N('y', 'Top') + N('w', 'Width') + N('h', 'Height') + '</div>';
+      var N = function (k, l) { return '<label>' + h('inMm', { what: self.t(l) }) + '<input type="number" step="0.5" data-fe="num" data-k="' + k + '" value="' + f[k] + '"></label>'; };
+      out += '<div class="fe-size">' + N('x', 'left') + N('y', 'top') + N('w', 'width') + N('h', 'height') + '</div>';
     }
     return out;
   };
@@ -319,14 +351,14 @@
   // ---------- the page's row ----------
   P._prow = function (page) {
     var row = document.createElement('div'); row.className = 'fe-prow'; row.dataset.page = page.id;
-    var name = page.role === 'cover' ? 'Front cover' : page.role === 'back' ? 'Back cover' : page.spread != null ? 'Spread ' + page.spread + '’s picture and words' : 'Your page';
+    var name = page.role === 'cover' ? this.t('frontCover') : page.role === 'back' ? this.t('backCover') : page.spread != null ? this.t('spreadPage', { n: page.spread }) : this.t('yourPage');
     var lim = this.m.limits, pf = this.count(page, 'photo') >= lim.photo, tf = this.count(page, 'text') >= lim.text;
     row.innerHTML = '<span class="fe-pname">' + esc(name) + '</span>'
-      + '<button type="button" data-fe="design" aria-haspopup="menu">Design ▾</button>'
-      + '<button type="button" data-fe="addphoto"' + (pf ? ' disabled title="A page holds at most ' + lim.photo + ' picture frames"' : '') + '>+ Picture</button>'
-      + '<button type="button" data-fe="addtext"' + (tf ? ' disabled title="A page holds at most ' + lim.text + ' text boxes"' : '') + '>+ Text</button>'
-      + '<label title="Background colour" style="display:inline-flex;align-items:center;gap:4px;padding:0 6px">Background <input type="color" data-fe="bg" aria-label="Background colour" value="' + esc(page.background || '#ffffff') + '"></label>'
-      + (page.role === 'inside' ? '<button type="button" data-fe="more" aria-haspopup="menu" aria-label="More for this page">⋯</button>' : '');
+      + '<button type="button" data-fe="design" aria-haspopup="menu">' + this.h('design') + ' ▾</button>'
+      + '<button type="button" data-fe="addphoto"' + (pf ? ' disabled title="' + this.h('maxPictures', { n: lim.photo }) + '"' : '') + '>' + this.h('addPictureFrame') + '</button>'
+      + '<button type="button" data-fe="addtext"' + (tf ? ' disabled title="' + this.h('maxTexts', { n: lim.text }) + '"' : '') + '>' + this.h('addTextBox') + '</button>'
+      + '<label title="' + this.h('backgroundColour') + '" style="display:inline-flex;align-items:center;gap:4px;padding:0 6px">' + this.h('background') + ' <input type="color" data-fe="bg" aria-label="' + this.h('backgroundColour') + '" value="' + esc(page.background || '#ffffff') + '"></label>'
+      + (page.role === 'inside' ? '<button type="button" data-fe="more" aria-haspopup="menu" aria-label="' + this.h('moreForPage') + '">⋯</button>' : '');
     return row;
   };
   P.closeMenus = function () { this.root.querySelectorAll('.fe-menu').forEach(function (e) { e.remove(); }); };
@@ -452,9 +484,9 @@
       case 'addphoto': case 'addtext': return this.addFrame(pid, a === 'addphoto' ? 'photo' : 'text');
       case 'more': {
         var ins = this.pages.filter(function (p) { return p.role === 'inside'; }), i = ins.findIndex(function (p) { return p.id === pid; });
-        return this.menu(b, [['dup', 'Duplicate'], ['up', 'Move up', '', i <= 0 ? 'It is the first inside page' : ''],
-          ['down', 'Move down', '', i >= ins.length - 1 ? 'It is the last inside page' : ''],
-          ['every', 'Use this arrangement on every inside page'], ['delpage', 'Delete page']]);
+        return this.menu(b, [['dup', this.h('duplicate')], ['up', this.h('moveUp'), '', i <= 0 ? this.t('firstInside') : ''],
+          ['down', this.h('moveDown'), '', i >= ins.length - 1 ? this.t('lastInside') : ''],
+          ['every', this.h('everyPage')], ['delpage', this.h('deletePage')]]);
       }
       case 'dup': return this.dupPage(pid);
       case 'up': case 'down': return this.movePage(pid, a === 'up' ? -1 : 1);
@@ -535,7 +567,7 @@
       var cur = fit.querySelector('.lg[lang="' + l.code + '"]'), sameScript = self.root.querySelector('.lg[lang="' + l.code + '"]');
       var txt = f.text && l.code in f.text ? f.text[l.code] : cur ? Array.prototype.map.call(cur.querySelectorAll('p'), function (p) { return p.textContent; }).join('\n') : '';
       var cls = (cur || sameScript) ? (cur || sameScript).className : 'lg';
-      return '<div class="' + esc(cls) + '" lang="' + l.code + '" style="' + esc((cur && cur.getAttribute('style')) || style || '') + '" contenteditable="true" spellcheck="true" data-ph="Type the ' + esc(l.label) + ' words" aria-label="' + esc(l.label) + ' words">' + esc(txt) + '</div>';
+      return '<div class="' + esc(cls) + '" lang="' + l.code + '" style="' + esc((cur && cur.getAttribute('style')) || style || '') + '" contenteditable="true" spellcheck="true" data-ph="' + self.h('typeWords', { lang: l.label }) + '" aria-label="' + self.h('langWords', { lang: l.label }) + '">' + esc(txt) + '</div>';
     });
     fit.innerHTML = rows.join('');
     this.chrome();
@@ -565,7 +597,7 @@
     if (!f) return;
     if (!this.typed) { this.snapshot(); this.typed = true; }
     var v = t.innerText.replace(/\r\n/g, '\n').replace(/\n$/, ''), max = this.m.text_max || 4000;
-    if (v.length > max) { v = v.slice(0, max); t.textContent = v; this.err('A text box takes ' + max.toLocaleString() + ' characters per language'); }
+    if (v.length > max) { v = v.slice(0, max); t.textContent = v; this.err(this.t('textMax', { n: max.toLocaleString() })); }
     f.text = Object.assign({}, f.text); f.text[t.getAttribute('lang')] = v;
     el.classList.toggle('blank', !el.textContent.trim());
     if (g.FramesFit) g.FramesFit.one(el);
@@ -592,7 +624,7 @@
   };
   P.fill = function (pid, fid, file) {
     var self = this;
-    if (!/^image\/(jpeg|png)$/.test(file.type)) return this.err('A picture is a JPEG or a PNG');
+    if (!/^image\/(jpeg|png)$/.test(file.type)) return this.err(this.t('jpegPng'));
     return Promise.resolve(this.o.uploadPhoto(file)).then(function (r) {
       if (!r) return;
       var f = self.frame(pid, fid);
@@ -615,7 +647,7 @@
     var pid = pgEl.dataset.page;
     if (fr && this.frame(pid, fr.dataset.fr).kind === 'photo') return this.fill(pid, fr.dataset.fr, files[0]);
     var page = this.page(pid);
-    if (this.count(page, 'photo') >= this.m.limits.photo) return this.err('A page holds at most ' + this.m.limits.photo + ' picture frames');
+    if (this.count(page, 'photo') >= this.m.limits.photo) return this.err(this.t('maxPictures', { n: this.m.limits.photo }));
     var r = pgEl.getBoundingClientRect(), ppm = r.width / this.W, w = Math.round(this.W * 0.4), h = Math.round(this.H * 0.3);
     var f = this.newFrame(page, 'photo', (e.clientX - r.left) / ppm - w / 2, (e.clientY - r.top) / ppm - h / 2, w, h);
     var self = this;
@@ -639,7 +671,7 @@
   };
   P.addFrame = function (pid, kind) {
     var page = this.page(pid), lim = this.m.limits;
-    if (this.count(page, kind) >= lim[kind]) return this.err(kind === 'photo' ? 'A page holds at most ' + lim.photo + ' picture frames' : 'A page holds at most ' + lim.text + ' text boxes');
+    if (this.count(page, kind) >= lim[kind]) return this.err(kind === 'photo' ? this.t('maxPictures', { n: lim.photo }) : this.t('maxTexts', { n: lim.text }));
     this.snapshot();
     var w = Math.round(this.W * (kind === 'photo' ? 0.5 : 0.6)), h = Math.round(this.H * (kind === 'photo' ? 0.4 : 0.2));
     var f = this.newFrame(page, kind, (this.W - w) / 2, (this.H - h) / 2, w, h);
@@ -722,6 +754,7 @@
 
   g.FrameEditor = {
     mount: function (root, o) { return new Ed(root, o); },
+    words: clone(WORDS),
     cropBox: cropBox
   };
 })(typeof window !== 'undefined' ? window : this);
