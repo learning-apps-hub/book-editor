@@ -171,7 +171,6 @@ export function screen() {
   if (MK.err) return `<div class="mk"><div class="row">${back}</div><div class="msg bad" role="alert"><p>${esc(T(MK.err))}</p></div></div>`;
   if (!MK.rec) return `<div class="mk"><div class="row">${back}</div><div class="loading">${esc(T('loading'))}</div></div>`;
   const rec = MK.rec, ed = MK.ed;
-  const en = D.S.ui !== 'en' ? `<p class="muted small">${esc(T('mkEnglish'))}</p>` : '';
   return `<div class="mk"><div class="row mk-top">${back}<h1 class="grow mk-h">${esc(title(rec))}</h1></div>
     <div class="row mk-bar">
       <button class="btn" id="mk-undo" data-act="mk-undo" ${ed?.canUndo() ? '' : 'disabled'}>${esc(T('undo'))}</button>
@@ -180,7 +179,7 @@ export function screen() {
       <button class="btn primary" data-act="mk-pdf" ${D.S.exporting ? 'disabled aria-busy="true"' : ''}>${esc(D.S.exporting ? T('making') : T('dlPdf'))}</button>
       <button class="btn danger" data-act="mk-del">${esc(T('mkDel'))}</button></div>
     <div id="mk-acct">${Sync.noteHtml()}</div>
-    <div class="xnote" role="note"><span class="xi" aria-hidden="true">i</span><div>${esc(T('mkHelp'))}${en}</div></div>
+    <div class="xnote" role="note"><span class="xi" aria-hidden="true">i</span><div>${esc(T('mkHelp'))}</div></div>
     <div id="mk-slot" class="mk-slot"></div></div>`;
 }
 export function delSheet() {
@@ -218,9 +217,15 @@ function draw() {
     markLow(root);
     MK.hist[rec.id] ||= { past: [], future: [] };
     MK.ed = window.FrameEditor.mount(root, { model: Own.editorModel(rec, MK.pics), langs: rec.languages.map(c => ({ code: c, label: D.langName(c) || c })),
-      history: MK.hist[rec.id], onChange, uploadPhoto, onError: m => D.toast(m) });
+      history: MK.hist[rec.id], onChange, uploadPhoto, onError: m => D.toast(m), words: editorWords() });
     bar();
   });
+}
+// The editor's own labels, menus and messages in her display language (kit FrameEditor.words keys, i18n.js fe_*).
+// Raw text: the editor fills its own {n}, {lang} and {what}. A key the kit adds later stays English until translated.
+function editorWords() {
+  const ui = D.UI[D.S.ui] || D.UI.en;
+  return Object.fromEntries(Object.keys(window.FrameEditor.words || {}).filter(k => ui['fe_' + k] != null).map(k => [k, ui['fe_' + k]]));
 }
 function fit() {
   const book = MK.host?.shadowRoot.querySelector('.book');
