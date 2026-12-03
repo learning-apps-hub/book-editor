@@ -83,6 +83,11 @@ const adm = (as, body) => body ? call(ADM.onRequestPost, req('POST', '/api/admin
 eq([V.voiceKind(M4A.buffer), V.voiceKind(WEBM.buffer), V.voiceKind(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]).buffer)], ['m4a', 'webm', null], 'kind from the first bytes');
 eq(V.cleanMeta(meta()), { dur: 6.5, marks: [2.1, 4.4], n: 3, hash: 'abc123' }, 'meta read');
 eq(V.cleanMeta(meta({ marks: [1, 2, 3, 4], n: 2 })).marks, [1], 'marks past n-1 dropped');
+eq(V.cleanMeta(meta({ noTitle: true })).noTitle, true, 'noTitle kept when true');
+for (const x of [false, 'true', 1, null]) eq('noTitle' in V.cleanMeta(meta({ noTitle: x })), false, `noTitle ${JSON.stringify(x)} dropped`);
+{ const doc = { vid: 'a'.repeat(16), state: 'on', by: { name: 'Nan' }, langs: { en: { pages: { 1: { f: 'm4a', dur: 3, marks: [], n: 1, hash: 'h', at: 'x', noTitle: true }, 2: { f: 'm4a', dur: 3, marks: [], n: 1, hash: 'h', at: 'x', noTitle: 'yes' } } } } };
+  const out = V.voiceFor(null, 'b'.repeat(16), doc).langs.en.pages;
+  eq(out[1].noTitle, true, 'voiceFor passes noTitle on'); eq('noTitle' in out[2], false, 'voiceFor drops a noTitle that is not true'); }
 for (const [m, why] of [['%%%', 'not URI JSON'], [meta({ dur: 0 }), 'no duration'], [meta({ dur: 900 }), 'too long'],
   [meta({ marks: [3, 1] }), 'marks go back'], [meta({ marks: [99] }), 'mark past the end'], [meta({ hash: '<x>' }), 'odd hash'], [meta({ n: 0 }), 'no sentences']])
   assert.throws(() => V.cleanMeta(m), /bad-meta/, why), pass++;

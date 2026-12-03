@@ -29,13 +29,17 @@ export function sentences(text, lang, Seg = globalThis.Intl?.Segmenter) {
   return out.length ? out : [t];
 }
 
-/** Every sentence of a page in one language: [{ p, s }] with p = -1 for the title, else the paragraph number. */
-export function pageSentences(page, lang, Seg) {
+/** Every sentence of a page in one language: [{ p, s }] with p = -1 for the title, else the paragraph number.
+ *  noTitle (B8 …81f7, "Read the page titles" off, or a take recorded that way): the title is not a sentence. */
+export function pageSentences(page, lang, Seg, noTitle = false) {
   const out = [], title = page?.title?.[lang];
-  if (title && String(title).trim()) out.push({ p: -1, s: String(title) });
+  if (!noTitle && hasTitle(page, lang)) out.push({ p: -1, s: String(title) });
   paragraphs(page?.text?.[lang]).forEach((para, p) => sentences(para, lang, Seg).forEach(s => out.push({ p, s })));
   return out;
 }
+
+/** Does the page have a title in this language? */
+export const hasTitle = (page, lang) => !!String(page?.title?.[lang] ?? '').trim();
 
 /** Start second of every sentence (length n = lens.length). Taps that came out of order or past the end are dropped. */
 export function fillMarks(marks, lens, dur) {
@@ -68,9 +72,10 @@ export function sentenceAt(starts, t) {
 /** The sound format to record in: the first of MIMES the browser can make ('' = let the browser pick). */
 export const pickMime = isSupported => MIMES.find(m => { try { return isSupported(m); } catch { return false; } }) || '';
 
-/** A short fingerprint of a page's words in one language (title + text), to notice words changed after recording. */
-export function textHash(page, lang) {
-  const s = `${page?.title?.[lang] || ''}\n${page?.text?.[lang] || ''}`;
+/** A short fingerprint of a page's words in one language (title + text; text only for a take without the title), to notice
+ *  words changed after recording. */
+export function textHash(page, lang, noTitle = false) {
+  const s = `${noTitle ? '' : page?.title?.[lang] || ''}\n${page?.text?.[lang] || ''}`;
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
   return (h >>> 0).toString(16).padStart(8, '0');
@@ -79,17 +84,19 @@ export function textHash(page, lang) {
 /** How a take lines up with the page's words now: 'ok' | 'moved' (same sentence count, words changed: marks still used)
  *  | 'changed' (count differs: the whole page lights while it plays). */
 export function takeFit(take, page, lang) {
-  if (take.hash === textHash(page, lang)) return 'ok';
-  return take.n === pageSentences(page, lang).length ? 'moved' : 'changed';
+  const nt = take.noTitle === true;
+  if (take.hash === textHash(page, lang, nt)) return 'ok';
+  return take.n === pageSentences(page, lang, undefined, nt).length ? 'moved' : 'changed';
 }
 
-/** Recorded pages of a book in one language: { done: [page numbers], missing: [page numbers that have words] }. */
-export function recordedCount(takes, story, lang) {
+/** Recorded pages of a book in one language: { done: [page numbers], missing: [page numbers that have words to record] }.
+ *  noTitle: the titles switch is off, so a page with only a title has nothing to record. */
+export function recordedCount(takes, story, lang, noTitle = false) {
   const done = [], missing = [];
   story.forEach((s, i) => {
     const n = i + 1;
     if (takes[`${lang}/${n}`]) done.push(n);
-    else if (pageSentences(s, lang).length) missing.push(n);
+    else if (pageSentences(s, lang, undefined, noTitle).length) missing.push(n);
   });
   return { done, missing };
 }

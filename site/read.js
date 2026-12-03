@@ -144,12 +144,17 @@ export function homeHtml(d) {
 
 const paras = (esc, t) => String(t || '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
 /** Words of one language as sentences (Tell the story): each sentence a span the voice lights up, or a tap starts from.
- *  sent = [{ p, s }] (voice.js pageSentences; p = -1 is the title, shown only for the first language). */
-function sentHtml(esc, l, sent, withTitle) {
-  const span = (k, x) => `<span class="rd-s" data-l="${esc(l)}" data-i="${k}">${esc(x)}</span>`;
+ *  sent = [{ p, s }] (voice.js pageSentences; p = -1 is the title, shown only for the first language).
+ *  o = { recN: sentences 0..recN-1 underlined red (in the recording, B8 …81e8), title: a title that is not a sentence
+ *  (recorded without it, B8 …81f7): printed plain, never lit; grey when skip }. */
+function sentHtml(esc, l, sent, withTitle, o = {}) {
+  const recN = o.recN || 0;
+  const span = (k, x) => `<span class="rd-s${k < recN ? ' rec' : ''}" data-l="${esc(l)}" data-i="${k}">${esc(x)}</span>`;
   const byP = [];
   sent.forEach((x, k) => { if (x.p >= 0) (byP[x.p] ||= []).push(span(k, x.s)); });
-  return (withTitle && sent[0]?.p === -1 ? `<h2>${span(0, sent[0].s)}</h2>` : '') + byP.filter(Boolean).map(a => `<p>${a.join('')}</p>`).join('');
+  const head = !withTitle ? '' : sent[0]?.p === -1 ? `<h2>${span(0, sent[0].s)}</h2>`
+    : o.title ? `<h2${o.skip ? ' class="rd-skip"' : ''}>${esc(o.title)}</h2>` : '';
+  return head + byP.filter(Boolean).map(a => `<p>${a.join('')}</p>`).join('');
 }
 
 /** The reading room. d = { T, esc, id, title, langs: [{ code, label }], shown: [codes], at, m, size,
@@ -171,6 +176,7 @@ export function readerHtml(d) {
       ${sendHtml(T, esc, e.send).main}
       <div class="rd-row">${e.n ? `<button class="rd-big${e.send?.pending ? ' soft' : ''}" data-act="vc-from-start">${ICON.play}<span>${esc(T('rdVcFromStart'))}</span></button>` : ''}
         <button class="rd-big soft" data-act="vc-mic">${esc(T('rdVcBackRead'))}</button></div>
+      ${e.ab ? `<div class="rd-row"><button class="rd-big soft rd-ab" data-act="ab-own">${ICON.books}<span>${esc(T('abBtn'))}</span></button></div>` : ''}
       ${sendHtml(T, esc, e.send).rest}</section>`;
   } else if (end) {
     body = `<section class="rd-end"><div class="rd-star" aria-hidden="true"></div><h2>${esc(T('rdEnd'))}</h2>
@@ -185,36 +191,51 @@ export function readerHtml(d) {
         <button class="rd-big" data-act="rd-go" data-k="1">${ICON.read}<span>${esc(T('rdStart'))}</span></button></div></section>`;
   } else {
     const words = d.shown.map((l, i) => {
-      const t = d.page.text?.[l], sent = d.page.sent?.[l];
-      const inner = sent && t ? sentHtml(esc, l, sent, i === 0)
-        : `${i === 0 && d.page.title?.[l] ? `<h2>${esc(d.page.title[l])}</h2>` : ''}${t ? paras(esc, t) : `<p class="rd-gap">${esc(T('noWords'))}</p>`}`;
+      const t = d.page.text?.[l], sent = d.page.sent?.[l], skip = d.page.skip === l;
+      const inner = sent && t ? sentHtml(esc, l, sent, i === 0, { recN: recording && l === V.rl ? V.recN : 0, title: d.page.title?.[l], skip })
+        : `${i === 0 && d.page.title?.[l] ? `<h2${skip ? ' class="rd-skip"' : ''}>${esc(d.page.title[l])}</h2>` : ''}${t ? paras(esc, t) : `<p class="rd-gap">${esc(T('noWords'))}</p>`}`;
       return `<div class="rd-w${i ? ' second' : ''}" lang="${esc(l)}">${inner}</div>`;
     }).join('');
+    const pill = recording && V.dur ? `<div class="rd-vpill"><i class="rd-dot" aria-hidden="true"></i>${esc(T('rdVcRecordedT', { time: V.dur }))}</div>` : '';
     body = `<section class="rd-page" aria-label="${esc(T('rdPage', { n: at, m }))}">
       ${d.page.pic ? `<div class="rd-pic"><img src="${esc(d.page.pic)}" alt=""></div>` : ''}
-      <div class="rd-words">${words}</div></section>`;
+      <div class="rd-words">${pill}${words}</div></section>`;
   }
   const dots = m <= 24
     ? `<div class="rd-dots" aria-hidden="true">${Array.from({ length: m + 2 }, (_, i) => `<i class="${i === at ? 'on' : ''}${i === 0 || i > m ? ' cap' : ''}${V?.done?.includes(i) ? ' rec' : ''}${V?.unkept?.includes(i) ? ' unk' : ''}"></i>`).join('')}</div>`
-    : `<div class="rd-pn">${at === 0 ? esc(T('rdCover')) : end ? esc(T('rdEnd')) : esc(T('rdPage', { n: at, m }))}</div>`;
+    : `<div class="rd-pn">${at === 0 ? esc(T('rdCover')) : end ? esc(T('rdEnd')) : esc(T('rdPage', { n: at, m }))}${recording ? ` · ${esc(T('rdVcNRec', { n: V.done.length }))}` : ''}</div>`;
   const size = d.sizeOpen ? `<div class="rd-pop" role="group" aria-label="${esc(T('rdSize'))}">
       <button data-act="rd-size" data-k="-1" ${d.size <= 0 ? 'disabled' : ''}><span class="a1">A</span>${esc(T('rdSmaller'))}</button>
       <button data-act="rd-size" data-k="1" ${d.size >= SIZES.length - 1 ? 'disabled' : ''}><span class="a2">A</span>${esc(T('rdBigger'))}</button></div>` : '';
   const hint = `<div class="rd-hint" role="status" ${d.hint ? '' : 'hidden'}><p>${esc(T('rdLong'))}</p>
       <div class="rd-row"><button class="rd-chip on" data-act="rd-hint-yes">${esc(T('rdMakeSmaller'))}</button><button class="rd-chip" data-act="rd-hint-no">${esc(T('rdNoThanks'))}</button></div></div>`;
-  return `<div class="rd-reader" style="--rd-s:${SIZES[d.size] ?? 1}">
+  return `<div class="rd-reader${recording ? ' rd-recm' : ''}" style="--rd-s:${SIZES[d.size] ?? 1}">
     <header class="rd-rtop">
       <button class="rd-round" data-act="go" data-k="library" aria-label="${esc(T('rdBack'))}">${ICON.close}</button>
       <div class="rd-title" lang="${esc(d.shown[0])}">${esc(d.title)}</div>
       <button class="rd-round rd-mic" data-act="vc-mic" aria-label="${esc(T('rdVcRecord'))}" aria-pressed="${recording}">${ICON.mic}</button>
       <button class="rd-round rd-aa" data-act="rd-aa" aria-label="${esc(T('rdSize'))}" aria-expanded="${!!d.sizeOpen}"><span aria-hidden="true">A<small>a</small></span></button>
-      ${size}${d.langs.length > 1 ? '' : hint}
+      ${size}${d.langs.length > 1 || recording ? '' : hint}
     </header>
-    ${d.langs.length > 1 ? `<div class="rd-lwrap"><div class="rd-langs" role="group" aria-label="${esc(T(recording ? 'rdVcRecIn' : 'rdLangs'))}">${recording ? `<span class="rd-lbl" aria-hidden="true">${esc(T('rdVcRecIn'))}</span>` : ''}${d.langs.map(l =>
-      `<button class="rd-chip" lang="${esc(l.code)}" data-act="rd-lang" data-k="${esc(l.code)}" aria-pressed="${d.shown.includes(l.code)}">${esc(l.label)}</button>`).join('')}</div>${hint}</div>` : ''}
+    ${d.langs.length > 1 || recording ? `<div class="rd-lwrap">${recording ? recRow(d) : `<div class="rd-langs" role="group" aria-label="${esc(T('rdLangs'))}">${d.langs.map(l =>
+      `<button class="rd-chip" lang="${esc(l.code)}" data-act="rd-lang" data-k="${esc(l.code)}" aria-pressed="${d.shown.includes(l.code)}">${esc(l.label)}</button>`).join('')}</div>`}${hint}</div>` : ''}
     ${body}
     ${footHtml(d, dots)}
   </div>`;
+}
+
+/** Record mode's "Record in" row (B8 …81e8, …81f7): every language as a chip with its count, its outline a red progress
+ *  ring (--p = % recorded), ✓ when all are done; then the "Read the page titles" switch when the book has a title in the
+ *  picked language. Locked while a take runs or is being kept. */
+function recRow(d) {
+  const { T, esc } = d, V = d.voice, dis = V.locked ? ' disabled' : '';
+  const chip = l => {
+    const c = V.counts?.[l.code] || { n: 0, m: 0 }, all = c.m > 0 && c.n >= c.m, p = c.m ? Math.round(c.n / c.m * 100) : 0;
+    return `<button class="rd-chip rd-rchip${all ? ' all' : ''}" lang="${esc(l.code)}" data-act="rd-lang" data-k="${esc(l.code)}" aria-pressed="${l.code === V.rl}" style="--p:${p}"
+      aria-label="${esc(T('rdVcChipL', { lang: l.label, n: c.n, m: c.m }))}"${dis}><span>${esc(l.label)}</span> <b aria-hidden="true">${all ? '✓' : `${c.n}/${c.m}`}</b></button>`;
+  };
+  const sw = V.titles ? `<button class="rd-chip rd-vtitles" data-act="vc-titles" aria-pressed="${V.titles.on}"${dis}><i aria-hidden="true"></i><span>${esc(T('rdVcTitles'))}</span></button>` : '';
+  return `<div class="rd-langs rd-rec" role="group" aria-label="${esc(T('rdVcRecIn'))}"><span class="rd-lbl" aria-hidden="true">${esc(T('rdVcRecIn'))}</span>${d.langs.map(chip).join('')}${sw}</div>`;
 }
 
 /** The bar under the page. No voice and not recording: ‹ dots › as always. Otherwise the dots move to a thin row above and
@@ -245,11 +266,11 @@ function footHtml(d, dots) {
   } else if (V.state === 'saving') {
     mid = `<span class="rd-vkeep" role="status"><i class="rd-dot" aria-hidden="true"></i>${esc(T('rdVcKeeping'))}</span>`;
   } else if (V.state === 'unkept') {
-    mid = `<button class="rd-vsoft" data-act="vc-hear">${ICON.play}<span>${esc(T('rdVcListen'))}</span></button>
+    mid = `<button class="rd-vsoft" data-act="vc-hear" aria-pressed="${!!V.playing}">${V.playing ? ICON.pause : ICON.play}<span>${esc(T(V.playing ? 'rdVcPause' : 'rdVcListen'))}</span></button>
       <button class="rd-vsoft" data-act="vc-start">${ICON.again}<span>${esc(T('rdVcAgain'))}</span></button>
       <button class="rd-vbtn rec" data-act="vc-keep">${ICON.check}<span>${esc(T('rdVcTryAgain'))}</span></button>`;
   } else if (V.state === 'saved') {
-    mid = `<button class="rd-vsoft" data-act="vc-hear">${ICON.play}<span>${esc(T('rdVcListen'))}</span></button>
+    mid = `<button class="rd-vsoft" data-act="vc-hear" aria-pressed="${!!V.playing}">${V.playing ? ICON.pause : ICON.play}<span>${esc(T(V.playing ? 'rdVcPause' : 'rdVcListen'))}</span></button>
       <button class="rd-vsoft" data-act="vc-start">${ICON.again}<span>${esc(T('rdVcAgain'))}</span></button>
       <button class="rd-vbtn" data-act="rd-go" data-k="${at + 1}"><span>${esc(T('rdNext'))}</span>${ICON.next}</button>`;
   } else {

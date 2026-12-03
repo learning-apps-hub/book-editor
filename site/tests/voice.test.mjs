@@ -61,5 +61,20 @@ const story = [{ text: { en: 'a.' } }, { text: { en: 'b.' } }, { text: { zh: '�
 eq(V.recordedCount({ 'en/1': {}, 'en/4': {}, 'zh/2': {} }, story, 'en'), { done: [1, 4], missing: [2] }, 'en: 2 of 3');
 eq(V.recordedCount({}, story, 'zh'), { done: [], missing: [3] }, 'zh: 0 of 1');
 
+// B8 …81f7: "Read the page titles" off → the title is not a sentence; a take remembers it (noTitle) for its hash and fit
+eq(V.pageSentences(page, 'en', undefined, true), [{ p: 0, s: 'One night. ' }, { p: 0, s: 'A sniff.' }, { p: 1, s: '“Home,” she said.' }], 'noTitle: story only');
+eq([V.hasTitle(page, 'en'), V.hasTitle(page, 'zh'), V.hasTitle({ title: { en: '  ' } }, 'en')], [true, false, false], 'hasTitle');
+const hn = V.textHash(page, 'en', true);
+eq(hn !== h, true, 'noTitle hash differs from the with-title hash');
+eq(V.textHash({ ...page, title: { en: 'Another title' } }, 'en', true), hn, 'noTitle: a changed title is not a word change');
+const takeN = { hash: hn, n: 3, noTitle: true };
+eq(V.takeFit(takeN, page, 'en'), 'ok', 'noTitle take fits');
+eq(V.takeFit(takeN, { ...page, title: { en: 'New' } }, 'en'), 'ok', 'noTitle take: title change ignored');
+eq(V.takeFit(takeN, { ...page, text: { en: 'One night. A snuffle.\n\n“Home,” she said.' } }, 'en'), 'moved', 'noTitle take: same count → moved');
+eq(V.takeFit({ ...takeN, noTitle: 'yes' }, page, 'en'), 'changed', 'noTitle not exactly true → counted with the title (3 ≠ 4)');
+const story2 = [{ title: { en: 'Only a title' } }, { title: { en: 'T' }, text: { en: 'x.' } }];
+eq(V.recordedCount({}, story2, 'en'), { done: [], missing: [1, 2] }, 'titles on: a title-only page is missing');
+eq(V.recordedCount({}, story2, 'en', true), { done: [], missing: [2] }, 'titles off: a title-only page has nothing to record');
+
 eq([V.clock(7), V.clock(161), V.clock(180)], ['0:07', '2:41', '3:00'], 'clock');
 console.log(`voice.test: ${n} passed`);

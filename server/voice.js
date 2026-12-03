@@ -1,7 +1,7 @@
 // Tell the story (job 3): readers' own recorded voices, kept beside a book's versions so a new upload of the book keeps them.
 //   books/<id>/voices/<vid>/voice.json         { format: 'book-editor-voice', version: 1, vid, by: { email, name },
 //                                                state: 'draft' | 'sent' | 'on', at, sentAt?,
-//                                                langs: { <lang>: { pages: { "<n>": { f, mime, dur, marks, n, hash, at } } } } }
+//                                                langs: { <lang>: { pages: { "<n>": { f, mime, dur, marks, n, hash, at, noTitle? } } } } }
 //   books/<id>/voices/<vid>/<lang>/<n>.<f>     one take (f = 'm4a' | 'webm')
 // vid = voiceIdOf(email) (server/session.js): never the email. Who hears a voice: everyone who may read the book once an
 // admin added it ('on'); before that only the recorder and admins (design C1, "author adds first").
@@ -26,7 +26,8 @@ export function voiceKind(buf) {
   return null;
 }
 
-/** The take's timing from the x-voice-meta header (URI-encoded JSON { dur, marks, n, hash }), checked and trimmed. */
+/** The take's timing from the x-voice-meta header (URI-encoded JSON { dur, marks, n, hash, noTitle? }), checked and trimmed.
+ *  noTitle (B8 …81f7): the take was recorded without the page title; kept only when exactly true. */
 export function cleanMeta(raw) {
   let m;
   try { m = JSON.parse(decodeURIComponent(String(raw || ''))); } catch { throw new HttpError(400, 'bad-meta'); }
@@ -36,7 +37,7 @@ export function cleanMeta(raw) {
   if (marks.some((x, i) => !(x >= 0 && x <= dur) || (i && x < marks[i - 1]))) throw new HttpError(400, 'bad-meta');
   const hash = String(m.hash ?? '').slice(0, 40);
   if (!/^[0-9a-z]*$/i.test(hash)) throw new HttpError(400, 'bad-meta');
-  return { dur: Math.round(dur * 100) / 100, marks: marks.map(x => Math.round(x * 100) / 100), n, hash };
+  return { dur: Math.round(dur * 100) / 100, marks: marks.map(x => Math.round(x * 100) / 100), n, hash, ...(m.noTitle === true ? { noTitle: true } : {}) };
 }
 
 export const takeCount = doc => Object.values(doc?.langs || {}).reduce((a, l) => a + Object.keys(l?.pages || {}).length, 0);
@@ -79,6 +80,6 @@ export const canHear = (me, myVid, doc) => !!doc && (me?.role === 'admin' || doc
 export function voiceFor(me, myVid, doc) {
   const mine = doc.vid === myVid, admin = me?.role === 'admin';
   const langs = Object.fromEntries(Object.entries(doc.langs || {}).map(([l, x]) => [l, { pages: Object.fromEntries(
-    Object.entries(x?.pages || {}).map(([n, p]) => [n, { f: p.f, dur: p.dur, marks: p.marks, n: p.n, hash: p.hash, at: p.at }])) }]));
+    Object.entries(x?.pages || {}).map(([n, p]) => [n, { f: p.f, dur: p.dur, marks: p.marks, n: p.n, hash: p.hash, at: p.at, ...(p.noTitle === true ? { noTitle: true } : {}) }])) }]));
   return { vid: doc.vid, name: doc.by?.name || '', mine, ...(mine || admin ? { state: doc.state } : {}), at: doc.at, langs };
 }
