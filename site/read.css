@@ -209,6 +209,13 @@ html.rdmode body {
 .rd-pn.thin { text-align: center; padding-top: .3rem; font-size: .9rem; }
 .rd-dots i.rec { background: var(--rd-red); }
 .rd-dots i.rec.on { box-shadow: 0 0 0 2px var(--green); }
+/* B8 …8114: a take the device did not confirm: a red ring (never a full dot), a line that stays, Keeping… while it saves. */
+.rd-dots i.unk { background: transparent; box-shadow: inset 0 0 0 2px var(--rd-red); }
+.rd-dots i.unk.on { box-shadow: inset 0 0 0 2px var(--rd-red), 0 0 0 2px var(--green); }
+.rd-vnote.unk { border-color: var(--rd-red); }
+.rd-vkeep { min-height: 4.25rem; display: inline-flex; align-items: center; gap: .5rem; font-weight: 900; font-size: 1.15rem; }
+.rd-vkeep .rd-dot { animation: rd-blink 1.2s ease-in-out infinite; }
+.rd-vend .rd-vunk { color: var(--rd-red); }
 .rd-vnote { margin: .5rem 1rem 0; padding: .55rem .9rem; border-radius: 1rem; background: var(--rd-card); border: 2px solid var(--rd-amber);
   font-weight: 800; text-align: center; }
 .rd-play { width: 5rem; height: 5rem; border-radius: 50%; border: 0; padding: 0; flex: none; display: grid; place-items: center;

@@ -6,7 +6,8 @@
 //                            edits, comments, note, sent, changed }   (see work.js)
 //   files  key [id, path]  Blob (pictures, as listed in book.json "pictures")
 //   meta   key 'folders'   [folder names, in the order they were made]
-//   voice  key [id, lang, page]  { blob, mime, dur, marks, n, hash, at, up }   the reader's own recorded voice (voiceio.js, v2)
+//   voice  key [id, lang, page]  { buf, mime, dur, marks, n, hash, at, up }   the reader's own recorded voice (voiceio.js, v2);
+//                                takes kept before v0.15.0 hold { blob } instead of { buf }
 
 const NAME = 'book-editor', VERSION = 2;
 let dbp = null;
@@ -15,6 +16,7 @@ export function db() {
   if (!dbp) dbp = new Promise((resolve, reject) => {
     if (!('indexedDB' in self)) return reject(Object.assign(new Error('no IndexedDB'), { name: 'NoStorage' }));
     const r = indexedDB.open(NAME, VERSION);
+    let late = null;   // the open is blocked (another tab still holds the older store): give up waiting after 4 s
     r.onupgradeneeded = () => {
       const d = r.result;
       if (!d.objectStoreNames.contains('books')) d.createObjectStore('books', { keyPath: 'id' });
@@ -22,12 +24,17 @@ export function db() {
       if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta');
       if (!d.objectStoreNames.contains('voice')) d.createObjectStore('voice');
     };
+    r.onblocked = () => {
+      late ||= setTimeout(() => { late = 'gave-up'; dbp = null; reject(Object.assign(new Error('store blocked by another tab'), { name: 'Blocked' })); }, 4000);
+    };
     r.onsuccess = () => {
       const d = r.result;
       d.onversionchange = () => { d.close(); dbp = null; };   // a newer tab upgraded: let it
+      if (late === 'gave-up') { if (dbp) d.close(); else dbp = Promise.resolve(d); return; }   // the other tab let go after all: the next call uses it
+      clearTimeout(late);
       resolve(d);
     };
-    r.onerror = () => { dbp = null; reject(r.error); };
+    r.onerror = () => { clearTimeout(late); if (late !== 'gave-up') { dbp = null; reject(r.error); } };
   });
   return dbp;
 }
@@ -172,7 +179,7 @@ async function tidyFolders(books, meta, add) {
 // Ask the browser not to clear the shelf when the device is short of space.
 // Some browsers answer silently, some never ask; either way the shelf still works.
 let asked = false;
-function askToKeep() {
+export function askToKeep() {
   if (asked) return;
   asked = true;
   try { navigator.storage?.persist?.().catch(() => {}); } catch { /* not offered here */ }

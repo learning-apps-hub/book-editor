@@ -166,6 +166,8 @@ export function readerHtml(d) {
       <p class="rd-vsum">${esc(T('rdVcCount', { n: e.n, m: e.m, lang: e.lang }))}</p>
       ${e.missing.length ? `<p class="rd-vmiss">${esc(T(e.missing.length === 1 ? 'rdVcMissing1' : 'rdVcMissingN', { list: e.list }))}
         <button class="rd-chip" data-act="rd-go" data-k="${e.missing[0]}">${esc(T('rdVcGoPage', { n: e.missing[0] }))}</button></p>` : ''}
+      ${e.unkept?.length ? `<p class="rd-vmiss rd-vunk" role="alert">${esc(T(e.unkept.length === 1 ? 'rdVcUnkept1' : 'rdVcUnkeptN', { list: e.ulist }))}
+        <button class="rd-chip" data-act="rd-go" data-k="${e.unkept[0]}">${esc(T('rdVcGoPage', { n: e.unkept[0] }))}</button></p>` : ''}
       ${sendHtml(T, esc, e.send).main}
       <div class="rd-row">${e.n ? `<button class="rd-big${e.send?.pending ? ' soft' : ''}" data-act="vc-from-start">${ICON.play}<span>${esc(T('rdVcFromStart'))}</span></button>` : ''}
         <button class="rd-big soft" data-act="vc-mic">${esc(T('rdVcBackRead'))}</button></div>
@@ -193,7 +195,7 @@ export function readerHtml(d) {
       <div class="rd-words">${words}</div></section>`;
   }
   const dots = m <= 24
-    ? `<div class="rd-dots" aria-hidden="true">${Array.from({ length: m + 2 }, (_, i) => `<i class="${i === at ? 'on' : ''}${i === 0 || i > m ? ' cap' : ''}${V?.done?.includes(i) ? ' rec' : ''}"></i>`).join('')}</div>`
+    ? `<div class="rd-dots" aria-hidden="true">${Array.from({ length: m + 2 }, (_, i) => `<i class="${i === at ? 'on' : ''}${i === 0 || i > m ? ' cap' : ''}${V?.done?.includes(i) ? ' rec' : ''}${V?.unkept?.includes(i) ? ' unk' : ''}"></i>`).join('')}</div>`
     : `<div class="rd-pn">${at === 0 ? esc(T('rdCover')) : end ? esc(T('rdEnd')) : esc(T('rdPage', { n: at, m }))}</div>`;
   const size = d.sizeOpen ? `<div class="rd-pop" role="group" aria-label="${esc(T('rdSize'))}">
       <button data-act="rd-size" data-k="-1" ${d.size <= 0 ? 'disabled' : ''}><span class="a1">A</span>${esc(T('rdSmaller'))}</button>
@@ -218,8 +220,10 @@ export function readerHtml(d) {
 /** The bar under the page. No voice and not recording: ‹ dots › as always. Otherwise the dots move to a thin row above and
  *  the centre holds the voice control. d.voice =
  *    { mode: 'listen', playing }                                       the book has a voice: big ▶ / ❚❚
- *    { mode: 'record', state, last, note, done, end }                  record mode, state = 'cover' | 'empty' | 'idle' | 'running' | 'saved'
- *  note = an i18n key shown above the bar (no microphone, words changed); done = recorded page numbers (red dots). */
+ *    { mode: 'record', state, last, note, done, unkept, end }          record mode, state = 'cover' | 'empty' | 'idle' | 'running' | 'saving'
+ *                                                                       | 'unkept' | 'saved'
+ *  note = an i18n key shown above the bar (no microphone, words changed, not kept); done = recorded page numbers (red dots);
+ *  unkept = pages whose take the device did not confirm (red rings). */
 function footHtml(d, dots) {
   const { T, esc, at, m } = d, V = d.voice, end = at > m;
   const turn = (k, dis, label, icon) => `<button class="rd-turn" data-act="rd-go" data-k="${k}" ${dis ? 'disabled' : ''} aria-label="${esc(T(label))}">${icon}</button>`;
@@ -238,6 +242,12 @@ function footHtml(d, dots) {
       ${V.last ? `<button class="rd-vbtn" data-act="vc-done">${ICON.check}<span>${esc(T('rdVcDone'))}</span></button>`
         : `<button class="rd-vbtn" data-act="vc-next"><span>${esc(T('rdVcNext'))}</span>${ICON.next}</button>
            <button class="rd-round rd-vok" data-act="vc-done" aria-label="${esc(T('rdVcDone'))}">${ICON.check}</button>`}`;
+  } else if (V.state === 'saving') {
+    mid = `<span class="rd-vkeep" role="status"><i class="rd-dot" aria-hidden="true"></i>${esc(T('rdVcKeeping'))}</span>`;
+  } else if (V.state === 'unkept') {
+    mid = `<button class="rd-vsoft" data-act="vc-hear">${ICON.play}<span>${esc(T('rdVcListen'))}</span></button>
+      <button class="rd-vsoft" data-act="vc-start">${ICON.again}<span>${esc(T('rdVcAgain'))}</span></button>
+      <button class="rd-vbtn rec" data-act="vc-keep">${ICON.check}<span>${esc(T('rdVcTryAgain'))}</span></button>`;
   } else if (V.state === 'saved') {
     mid = `<button class="rd-vsoft" data-act="vc-hear">${ICON.play}<span>${esc(T('rdVcListen'))}</span></button>
       <button class="rd-vsoft" data-act="vc-start">${ICON.again}<span>${esc(T('rdVcAgain'))}</span></button>
@@ -248,7 +258,7 @@ function footHtml(d, dots) {
       : `<button class="rd-vbtn" data-act="rd-go" data-k="${at + 1}"><span>${esc(T('rdNext'))}</span>${ICON.next}</button>`;
     mid = prev + big + next;
   }
-  return `<div class="rd-foot">${V.note ? `<p class="rd-vnote" role="status">${esc(T(V.note))}</p>` : ''}${dots.replace('rd-dots', 'rd-dots thin').replace('rd-pn', 'rd-pn thin')}${nav(mid)}</div>`;
+  return `<div class="rd-foot">${V.note ? `<p class="rd-vnote${V.state === 'unkept' ? ' unk' : ''}" role="${V.state === 'unkept' ? 'alert' : 'status'}">${esc(T(V.note))}</p>` : ''}${dots.replace('rd-dots', 'rd-dots thin').replace('rd-pn', 'rd-pn thin')}${nav(mid)}</div>`;
 }
 
 /** The End in record mode, the Send part: { main (above Listen / Back to reading), rest (at the bottom) }. s = { can, admin, state: 'none' | 'draft' | 'sent' | 'on', pending, busy, any, ask }.
