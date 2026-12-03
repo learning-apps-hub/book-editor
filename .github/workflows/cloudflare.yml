@@ -27,6 +27,8 @@ jobs:
           node-version: 22
       - name: Unit tests (server + app)
         run: for t in server/tests/*.test.mjs site/tests/*.test.mjs; do echo "== $t"; node "$t" || exit 1; done
+      - name: Layout kit is eBooks' files, unedited
+        run: node tools/check_kit.mjs
 
   deploy:
     needs: test
