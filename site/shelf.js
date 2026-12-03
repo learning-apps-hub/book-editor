@@ -8,8 +8,11 @@
 //   meta   key 'folders'   [folder names, in the order they were made]
 //   voice  key [id, lang, page]  { buf, mime, dur, marks, n, hash, at, up }   the reader's own recorded voice (voiceio.js, v2);
 //                                takes kept before v0.15.0 hold { blob } instead of { buf }
+//   own    keyPath id      a book she makes herself (Make a book, v3; own.js): { id, title, languages, page, pages, hidden_spreads,
+//                          made, changed }
+//   photos key [id, name]  { blob, w, h } her photos for that book, already shrunk and without their details (own.js)
 
-const NAME = 'book-editor', VERSION = 2;
+const NAME = 'book-editor', VERSION = 3;
 let dbp = null;
 
 export function db() {
@@ -23,6 +26,8 @@ export function db() {
       if (!d.objectStoreNames.contains('files')) d.createObjectStore('files');
       if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta');
       if (!d.objectStoreNames.contains('voice')) d.createObjectStore('voice');
+      if (!d.objectStoreNames.contains('own')) d.createObjectStore('own', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('photos')) d.createObjectStore('photos');
     };
     r.onblocked = () => {
       late ||= setTimeout(() => { late = 'gave-up'; dbp = null; reject(Object.assign(new Error('store blocked by another tab'), { name: 'Blocked' })); }, 4000);
@@ -183,4 +188,35 @@ export function askToKeep() {
   if (asked) return;
   asked = true;
   try { navigator.storage?.persist?.().catch(() => {}); } catch { /* not offered here */ }
+}
+
+// ---- Make a book (v0.16.0): her own books and photos, on this device ----
+export async function ownList() {
+  const d = await db();
+  return asPromise(d.transaction('own').objectStore('own').getAll());
+}
+export async function ownGet(id) {
+  const d = await db();
+  return asPromise(d.transaction('own').objectStore('own').get(id));
+}
+export async function ownPut(rec) {
+  const d = await db(), tx = d.transaction('own', 'readwrite');
+  tx.objectStore('own').put(rec);
+  await finished(tx);
+  askToKeep();
+}
+export async function ownRemove(id) {
+  const d = await db(), tx = d.transaction(['own', 'photos'], 'readwrite');
+  tx.objectStore('own').delete(id);
+  tx.objectStore('photos').delete(fileRange(id));
+  await finished(tx);
+}
+export async function photoPut(id, name, photo) {
+  const d = await db(), tx = d.transaction('photos', 'readwrite');
+  tx.objectStore('photos').put(photo, [id, name]);
+  await finished(tx);
+}
+export async function photoGet(id, name) {
+  const d = await db();
+  return asPromise(d.transaction('photos').objectStore('photos').get([id, name]));
 }

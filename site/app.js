@@ -14,6 +14,7 @@ import * as Read from './read.js';
 import * as Voice from './voice.js';
 import * as VoiceIO from './voiceio.js';
 import * as Epub from './epub.js';
+import * as Make from './make.js';
 import { flatMp4 } from './mp4flat.js';
 import { zipStore } from './zip.js';
 import { canPasskey, savePasskey, cancelled } from './signin/passkey.js';
@@ -205,6 +206,7 @@ function parseRoute() {
   const [view, id, at, n] = decodeURIComponent(location.hash.slice(1)).split('/');
   if (view === 'shelf') return { view: 'shelf' };
   if (view === 'settings') return { view: 'settings' };
+  if (view === 'make' && id) return { view: 'make', id };   // Make a book (make.js)
   if (view === 'book' && id) return at === 'layout' ? { view, id, tab: 'layout' } : { view, id, tab: 'story', n: Math.max(1, parseInt(n, 10) || 1) };
   if (view === 'mine' && id) return { view: 'book', id, tab: 'story', n: Math.max(1, parseInt(at, 10) || 1) };
   if (view === 'read' && id) return { view, id, at: Math.max(0, parseInt(at, 10) || 0) };
@@ -229,6 +231,8 @@ function onRoute() {
   if (r.view !== prev.view || r.id !== prev.id) Object.assign(S, { rdMenu: null, rdSizeOpen: false });
   if (r.view === 'book') loadMine(r.id); else closeMine();
   if (r.view === 'settings') loadAccount();
+  if (r.view === 'make') Make.open(r.id); else if (prev.view === 'make') Make.close();
+  if (r.view === 'shelf') Make.loadList();
   render();
   if (prev.view !== r.view || prev.id !== r.id || prev.n !== r.n || prev.tab !== r.tab) window.scrollTo(0, 0);
 }
@@ -901,13 +905,13 @@ function shelfView() {
   if (S.shelfError) return problem(S.shelfError);
   const h = S.home;
   const head = (tools) => `<div class="home-h"><h1>${esc(T('myShelf'))}</h1>${tools}</div>`;
-  if (!S.shelf.length) return `<div class="home">${head('')}<div class="emptybox"><p>${esc(T('shelfEmpty'))}</p><button class="btn primary bigbtn" data-act="go" data-k="library">${ICON_LIB}${esc(T('goLibrary'))}</button></div></div>`;
+  if (!S.shelf.length) return `<div class="home">${head('')}${Make.ownShelf()}<div class="emptybox"><p>${esc(T('shelfEmpty'))}</p><div class="row mk-empty"><button class="btn primary bigbtn" data-act="go" data-k="library">${ICON_LIB}${esc(T('goLibrary'))}</button>${Make.tile()}</div></div></div>`;
   const ttl = b => titleOf(b.titles, b.languages, S.ui);
   const by = { title: (a, b) => ttl(a).localeCompare(ttl(b), S.ui), added: (a, b) => (b.added || '').localeCompare(a.added || ''),
     changed: (a, b) => (b.changed || b.added || '').localeCompare(a.changed || a.added || '') }[h.sort] || (() => 0);
   const keep = b => h.filter === 'all' || (h.filter === 'none' ? ['none', 'new'].includes(bookState(b)) : bookState(b) === h.filter);
   const nothing = `<div class="muted small empty">${esc(T('hNone'))}</div>`;
-  const tile = () => S.selecting ? '' : `<button class="addtile" data-act="go" data-k="library"><span class="plus" aria-hidden="true">+</span>${esc(T('addFromLib'))}<small>${esc(T('addFromLibS'))}</small></button>`;
+  const tile = () => S.selecting ? '' : `<button class="addtile" data-act="go" data-k="library"><span class="plus" aria-hidden="true">+</span>${esc(T('addFromLib'))}<small>${esc(T('addFromLibS'))}</small></button>${Make.tile()}`;
   const covers = (bs, c, withTile) => `<div class="covers">${bs.map(b => shelfCard(b, c)).join('') || nothing}${withTile ? tile() : ''}</div>`;
   let body;
   if (h.view === 'all' || !S.folders.length) {
@@ -927,7 +931,7 @@ function shelfView() {
   const sel = S.selecting
     ? `<div class="row"><span class="grow">${esc(T('pickSome'))}</span><button class="btn" data-act="select-off">${esc(T('done'))}</button></div>`
     : `<button class="btn selbtn" data-act="select-on">${ICON_CHECK}${esc(T('select'))}</button>`;
-  return `<div class="home">${head(homeTools(S.selecting ? '' : sel))}${S.selecting ? sel : ''}${body}<p class="small muted homefoot">${esc(T('keep'))}</p></div>`;
+  return `<div class="home">${head(homeTools(S.selecting ? '' : sel))}${S.selecting ? sel : ''}${S.selecting ? '' : Make.ownShelf()}${body}<p class="small muted homefoot">${esc(T('keep'))}</p></div>`;
 }
 function actBar() {
   if (!S.selecting || S.route.view !== 'shelf') return '';
@@ -1819,7 +1823,7 @@ function render() {
   const reading = r.view === 'read' || r.view === 'library';
   document.documentElement.classList.toggle('rdmode', reading);
   const main = r.view === 'read' ? readScreen() : r.view === 'library' ? readHome() : r.view === 'book' ? bookScreen() : r.view === 'settings' ? settingsView()
-    : homeTabs(r.view) + shelfView();
+    : r.view === 'make' ? Make.screen() : homeTabs(r.view) + shelfView();
   const app = document.getElementById('app');
   // Keep the box being typed in: same element id → same focus, cursor, selection and scroll.
   const f = document.activeElement, keep = f?.id && app.contains(f)
@@ -1827,7 +1831,7 @@ function render() {
   app.classList.toggle('selecting', S.selecting && r.view === 'shelf');
   app.classList.toggle('rdwrap', reading);
   const pgKey = r.view === 'read' ? `${r.id}/${r.at}` : '', pg = pgKey && pgKey === S.pgKey ? app.querySelector('.rd-page') : null, pgTop = pg?.scrollTop;
-  app.innerHTML = (r.view === 'book' || reading ? '' : header()) + main + actBar() + shelfSheet() + sendSheet() + pdfSheet() + nameSheet() + removeSheet() + inviteSheet() + accessSheet() + presetSheet() + bookRemoveSheet() + voiceRemoveSheet() + abSheet() + langSheet();
+  app.innerHTML = (r.view === 'book' || reading ? '' : header()) + main + actBar() + shelfSheet() + sendSheet() + pdfSheet() + nameSheet() + removeSheet() + inviteSheet() + accessSheet() + presetSheet() + bookRemoveSheet() + voiceRemoveSheet() + abSheet() + Make.startSheet() + Make.delSheet() + langSheet();
   const el = keep && document.getElementById(keep.id);
   if (el) {
     el.focus({ preventScroll: true });
@@ -1835,6 +1839,7 @@ function render() {
     el.scrollTop = keep.top;
   }
   if (r.view === 'book' && r.tab === 'layout') mountLayoutPreview();
+  if (r.view === 'make') Make.mount();
   if (r.view === 'read') {
     const p2 = pgTop && app.querySelector('.rd-page');   // same page re-drawn (Next while recording, ▶, Aa): keep where it was scrolled
     if (p2) p2.scrollTop = pgTop;
@@ -1892,8 +1897,9 @@ document.addEventListener('click', e => {
   if (!b && S.route.view === 'read' && !VC.on) { const s = e.target.closest('.rd-s'); if (s) return listenFrom(s.dataset.l, +s.dataset.i); }
   if (!b || b.disabled) return;
   // A tap inside a sheet's card (not on a button) must not close the sheet.
-  if (['lang-close', 'sheet-close', 'name-close', 'send-close', 'pdf-close', 'p-remove-no', 'acc-close', 'ps-close', 'bk-remove-no', 'ab-close'].includes(b.dataset.act) && b.classList.contains('sheetbox') && e.target.closest('[data-stop]')) return;
+  if (['lang-close', 'sheet-close', 'name-close', 'send-close', 'pdf-close', 'p-remove-no', 'acc-close', 'ps-close', 'bk-remove-no', 'ab-close', ...Make.sheetCloseActs].includes(b.dataset.act) && b.classList.contains('sheetbox') && e.target.closest('[data-stop]')) return;
   const a = b.dataset.act, k = b.dataset.k;
+  if (a.startsWith('mk-') && Make.act(a, k)) return;
   if (a === 'mark') return markTap(b);
   if (a === 'go') return go(k);
   if (a === 'pf') { keepForm(); S.pForm[b.dataset.f] = k; return render(); }
@@ -2205,6 +2211,8 @@ document.addEventListener('submit', e => { if (e.target.id === 'f-pass') { e.pre
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && S.pdfReady) { S.pdfReady = null; return render(); }
   if (e.key === 'Escape' && S.langSheet) { S.langSheet = false; render(); return; }
+  if (e.key === 'Escape' && (Make.state.start || Make.state.del)) { Make.act(Make.state.start ? 'mk-start-close' : 'mk-del-no'); return; }
+  if (e.key === 'Enter' && e.target.id === 'mk-title') { e.preventDefault(); Make.act('mk-create'); return; }
   if (e.key === 'Escape' && S.avRemove) { S.avRemove = null; return render(); }
   if (e.key === 'Escape' && S.route.view === 'read' && (VC.who || VC.ask)) { VC.who = false; VC.ask = false; return render(); }
   if (e.key === 'Escape' && S.pop && S.route.view === 'book') { S.pop = null; getSelection()?.removeAllRanges(); return render(); }
@@ -2290,6 +2298,7 @@ async function loadMe() {
 }
 
 S.route = parseRoute();
+Make.init({ S, T, esc, render, go, header, toast, makeAndSavePdf, langName: c => langName(c), UI });
 render();
 loadMe();
 loadShelf();

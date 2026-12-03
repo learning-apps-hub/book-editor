@@ -89,6 +89,14 @@ async function mountPages(data) {
   await Promise.all([...root.querySelectorAll('img')].map(img => img.getAttribute('src') ? img.decode().catch(() => {}) : null));
   return { host, root, pages: [...root.querySelectorAll('.wrap > .pg')] };
 }
+// The nearest box around an element that cuts off what overruns it (a frames photo frame), inside the page.
+function clipBox(el, pg) {
+  for (let a = el.parentElement; a && a !== pg; a = a.parentElement) {
+    const o = getComputedStyle(a).overflow;
+    if (o === 'hidden' || o === 'clip') return a.getBoundingClientRect();
+  }
+  return null;
+}
 
 // The baseline of a font at a size: the top of a zero-height inline box that sits on it, against the text's own box.
 function baselineFinder(root) {
@@ -124,8 +132,10 @@ function readPage(pg, baseline, fontsUsed, latinHas) {
       if (c && c.a > 0) ops.push({ t: 'line', x1: b.x, x2: b.x + b.w, y: b.y + b.h - bw * PX_PT / 2, width: bw * PX_PT, colour: c });
     }
     if (el.tagName === 'IMG' && el.getAttribute('src') && el.naturalWidth) {
+      // A picture larger than the frame that cuts it (Make a book's moved or zoomed photo): only the frame's part prints.
+      const cb = clipBox(el, pg), over = cb && (r.left < cb.left - 0.5 || r.top < cb.top - 0.5 || r.right > cb.right + 0.5 || r.bottom > cb.bottom + 0.5);
       ops.push({ t: 'img', ...box(r), src: el.currentSrc || el.src, fit: cs.objectFit, radius: parseFloat(cs.borderTopLeftRadius) * PX_PT || 0,
-        iw: el.naturalWidth, ih: el.naturalHeight });
+        iw: el.naturalWidth, ih: el.naturalHeight, ...(over ? { clip: box(cb) } : {}) });
     }
   }
   // Words: every character drawn at the very place the browser put it (kerning included), so nothing drifts.
@@ -170,7 +180,9 @@ function drawOps(PDFLib, page, ops, dx, H, fonts, images) {
       const w = s ? o.iw * s : o.w, h = s ? o.ih * s : o.h, x = dx + o.x + (o.w - w) / 2, top = o.y + (o.h - h) / 2;
       const clipped = o.fit !== 'contain' && (w > o.w + 0.01 || h > o.h + 0.01 || o.radius);
       if (clipped) page.pushOperators(PDFLib.pushGraphicsState(), ...clipPath(PDFLib, dx + o.x, H - o.y - o.h, o.w, o.h, o.radius), PDFLib.clip(), PDFLib.endPath());
+      if (o.clip) page.pushOperators(PDFLib.pushGraphicsState(), ...clipPath(PDFLib, dx + o.clip.x, H - o.clip.y - o.clip.h, o.clip.w, o.clip.h, 0), PDFLib.clip(), PDFLib.endPath());
       page.drawImage(img, { x, y: H - top - h, width: w, height: h });
+      if (o.clip) page.pushOperators(PDFLib.popGraphicsState());
       if (clipped) page.pushOperators(PDFLib.popGraphicsState());
     } else if (o.t === 'text') {
       page.drawText(o.text, { x: dx + o.x, y: H - o.y, size: o.size, font: fonts[o.font], color: rgb(o.colour.r, o.colour.g, o.colour.b), opacity: o.colour.a });
@@ -248,6 +260,7 @@ export async function makePdf(data, { title = '', onStep: report = () => {} } = 
   await document.fonts.ready;
   let read;
   try {
+    if (data.prepare) data.prepare(root);                            // e.g. Make a book: fit each text box's words (kit/frames_fit.js)
     const baseline = baselineFinder(root), used = { latin: new Set(), ...(scripts.has('han') ? { han: new Set() } : {}) };
     read = { ops: pages.map(pg => readPage(pg, baseline, used, latinHas)), used };
   } finally { host.remove(); }
