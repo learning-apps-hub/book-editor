@@ -8,8 +8,9 @@ import * as Own from './own.js';
 import { FramesError } from './frames-page.js';
 import * as Shelf from './shelf.js';
 import * as Sync from './ownsync.js';
+import * as BookFile from './bookfile.js';
 
-let D = null;   // the app's parts: { S, T, esc, render, go, header, toast, makeAndSavePdf, langName, UI }
+let D = null;   // the app's parts: { S, T, esc, render, go, header, toast, makeAndSavePdf, saveFile, langName, UI }
 export function init(deps) { D = deps; Sync.init(deps, synced); }
 // Her account answered (a save kept there, a limit, signed out): the words under the bar, without drawing the editor again.
 function synced() {
@@ -19,7 +20,7 @@ function synced() {
 }
 
 const MK = { list: null, err: '', rec: null, id: '', pics: new Map(), host: null, ro: null, ed: null, key: '', hist: {},
-  timer: 0, pend: null, saving: false, tok: 0, again: false, status: '', css: '', kitErr: false, start: null, del: false, busy: false };
+  timer: 0, pend: null, saving: false, tok: 0, again: false, status: '', css: '', kitErr: false, start: null, del: false, busy: false, filing: false, ready: null };
 export const state = MK;
 
 const KIT = new URL('./kit/', import.meta.url);
@@ -177,10 +178,19 @@ export function screen() {
       <button class="btn" id="mk-redo" data-act="mk-redo" ${ed?.canRedo() ? '' : 'disabled'}>${esc(T('mkRedo'))}</button>
       <span id="mk-status" class="muted small" role="status">${esc(MK.status)}</span><div class="grow"></div>
       <button class="btn primary" data-act="mk-pdf" ${D.S.exporting ? 'disabled aria-busy="true"' : ''}>${esc(D.S.exporting ? T('making') : T('dlPdf'))}</button>
+      <button class="btn" data-act="mk-file" title="${esc(T('mkFileT'))}" ${MK.filing ? 'disabled aria-busy="true"' : ''}>${esc(T('mkFile'))}</button>
       <button class="btn danger" data-act="mk-del">${esc(T('mkDel'))}</button></div>
     <div id="mk-acct">${Sync.noteHtml()}</div>
     <div class="xnote" role="note"><span class="xi" aria-hidden="true">i</span><div>${esc(T('mkHelp'))}</div></div>
     <div id="mk-slot" class="mk-slot"></div></div>`;
+}
+// iPhone/iPad Safari: the share sheet needs a fresh tap when making the file took a while (as the PDF's pdfSheet).
+export function fileSheet() {
+  if (!MK.ready) return '';
+  const { esc, T } = D;
+  return `<div class="sheetbox" data-act="mk-file-close"><section class="card" role="dialog" aria-modal="true" aria-labelledby="mk-fh" data-stop="1">
+    <h2 id="mk-fh">${esc(T('mkFileReady'))}</h2><p><b>${esc(MK.ready.name)}</b></p>
+    <div class="sheetacts"><button class="btn bigbtn" data-act="mk-file-close">${esc(T('cancel'))}</button><button class="btn primary bigbtn" data-act="mk-file-save">${esc(T('save'))}</button></div></section></div>`;
 }
 export function delSheet() {
   if (!MK.del || !MK.rec) return '';
@@ -305,6 +315,32 @@ async function pdf() {
     await D.makeAndSavePdf({ titles: MK.rec.title, languages: MK.rec.languages }, data, name);
   } finally { S.exporting = false; D.render(); }
 }
+// Book file (v0.18.0 B11, row …8173): `<Title>.book.zip` with the pages as laid out and the photos, for eBook Production.
+async function photoBytes(id, name) {
+  const p = await Shelf.photoGet(id, name).catch(() => null) || await Sync.fetchPhoto(id, name).catch(() => null);
+  return p?.blob ? new Uint8Array(await p.blob.arrayBuffer()) : null;
+}
+async function bookFile() {
+  const rec = MK.rec;
+  if (!rec || MK.filing) return;
+  if (MK.pend) await save();
+  MK.filing = true; D.render();
+  try {
+    const zip = await BookFile.bookZip(MK.rec, name => photoBytes(rec.id, name));
+    const name = BookFile.fileName(MK.rec), blob = new Blob([zip], { type: 'application/zip' });
+    window.beBookFile = { name, size: zip.length };   // read by the QA scripts
+    await saveBookFile(name, blob);
+  } catch (e) {
+    console.warn('make: book file', e);
+    window.beBookFile = { error: e?.code || String(e) };
+    D.toast(D.T(e instanceof BookFile.BookFileError ? 'mkFileFail' : 'mkSaveFail'));
+  } finally { MK.filing = false; D.render(); }
+}
+async function saveBookFile(name, blob) {
+  const r = await D.saveFile(name, blob, 'application/zip');
+  if (r === 'saved') D.toast(D.T('mkFileOk', { file: name }));
+  else if (r === 'ask') { MK.ready = { name, blob }; D.render(); }
+}
 async function remove() {
   const id = MK.rec?.id, gone = MK.rec;
   if (!id) return;
@@ -330,10 +366,13 @@ export function act(a, k) {
     case 'mk-undo': MK.ed?.undo(); bar(); return true;
     case 'mk-redo': MK.ed?.redo(); bar(); return true;
     case 'mk-pdf': pdf(); return true;
+    case 'mk-file': bookFile(); return true;
+    case 'mk-file-close': MK.ready = null; D.render(); return true;
+    case 'mk-file-save': { const r = MK.ready; MK.ready = null; D.render(); if (r) saveBookFile(r.name, r.blob); return true; }
     case 'mk-del': MK.del = true; D.render(); return true;
     case 'mk-del-no': MK.del = false; D.render(); return true;
     case 'mk-del-yes': remove(); return true;
     default: return false;
   }
 }
-export const sheetCloseActs = ['mk-start-close', 'mk-del-no'];
+export const sheetCloseActs = ['mk-start-close', 'mk-del-no', 'mk-file-close'];

@@ -8,7 +8,8 @@ Two files pass between the author's production app and Book Editor:
 | `<Title>.changes.json` | Book Editor → author | only what the reader changed, and their comments |
 
 The same book contents also sit **unpacked** in the Library (see the end of this file).
-Layout designs and fonts are part of the app, never part of a book file.
+Layout designs and fonts are part of the app, never part of a book file, except that a book a reader made herself
+(Make a book) carries its own pages as she laid them out (§1, "A book that carries its layout", since v0.18.0).
 
 ## Words on screen vs names in the files
 
@@ -73,7 +74,7 @@ file names, so `.jpg` and `.png` are both accepted for any type.
 | `pictures` | per picture type, a map of scene `number` (as a string) → path inside the zip. `covers` uses `front` / `back`. Picture types present = the keys of this object. |
 
 There is **no starting layout**: the Library reader always opens in the app's own
-reader look.
+reader look. (A book with `layout`, below, still opens that way in the Library reader; the layout is for eBook Production.)
 
 ### `story.json`
 
@@ -111,6 +112,66 @@ fingerprint = "sha256:" + hashlib.sha256(data).hexdigest()
 
 `tools/check_fingerprint.mjs` computes the same value in JavaScript and is run against the
 sample book to prove both agree.
+
+### A book that carries its layout (since v0.18.0, Owner's OK 4 Dec 2026)
+
+A book the reader made herself (My workshop → Make a book) is written by **Book file** in its editor as
+`<Title>.book.zip`, for eBook Production to keep as a layout of its own. It is a format-1 book file with three
+optional additions. `formatVersion` stays 1, and a reader that does not know them still has every word.
+
+```
+book.json
+story.json
+pictures/photos/      her photos, JPEG, longest side at most 3,000 px, no place/time/camera details
+```
+
+`book.json` adds `layout` and the `photos` picture type:
+
+```json
+{ "format": "book-editor-book", "formatVersion": 1, "id": "own-k2m7qa", "bookVersion": 1, "fingerprint": "sha256:…",
+  "exported": "2026-12-04T01:00:00.000Z", "languages": ["en", "zh"], "titles": { "en": "Pip and the Kite", "zh": "皮普和风筝" },
+  "scenes": 5,
+  "pictures": { "photos": { "p-cover1.jpg": "pictures/photos/p-cover1.jpg" },
+                "covers": { "front": "pictures/photos/p-cover1.jpg" } },
+  "layout": { "template": "own", "templateVersion": 1, "page": { "width_mm": 210, "height_mm": 210 },
+              "theme": { "title": "2B2B2B", "body": "333333" } } }
+```
+
+| Field | Meaning |
+|---|---|
+| `layout.template` | the eBooks template the pages follow: `"own"` (eBooks' "Create new layout", `frames.py --template`). |
+| `layout.templateVersion` | the frames rules version the pages were checked against (`frames.py` `VERSION`, now 1). |
+| `layout.page` | the page size in mm. Every page in `story.json` has this size. |
+| `layout.theme` | text colours as eBooks' `theme` (6-digit hex, no `#`). Sizes are the template's (`body_pt` 16, `title_pt` 28). |
+| `pictures.photos` | photo file name → path in the zip. The key is the name a page's photo frame uses (`photo`). |
+| `pictures.covers.front` | when the front cover has a photo: that photo, so the book has a cover picture like any other. |
+| `id`, `bookVersion` | her book's id (`own-…`), and 1: each Book file is a fresh copy, told apart by `exported`. |
+| `scenes` | the number of pages, covers included. |
+
+`story.json` has one entry per page, covers included, in page order. Each entry keeps `number`, `title` and `text`
+(for the fingerprint and for any reader without layouts: `title` = the page's title text boxes, `text` = its other
+text boxes, each joined by a blank line, `""` where a language has none) and adds `page`, the page exactly as the
+editor keeps it, in eBooks' `frames.py` shape:
+
+```json
+{ "number": 2, "title": { "en": "", "zh": "" }, "text": { "en": "Pip ran up the hill.", "zh": "皮普跑上山。" },
+  "page": { "id": "pg-a1b2c3", "role": "inside", "design": "photo-text", "background": "",
+    "frames": [
+      { "id": "f1", "kind": "photo", "x": 10.5, "y": 15, "w": 189, "h": 120, "z": 0, "art": "", "photo": "p-kite22.jpg",
+        "fit": "cover", "crop": { "cx": 0.4, "cy": 0.6, "zoom": 1.5 } },
+      { "id": "f2", "kind": "text", "x": 17, "y": 150, "w": 176, "h": 45, "z": 1, "text": { "en": "Pip ran up the hill.", "zh": "皮普跑上山。" },
+        "style": "body", "align": "center", "colour": "" } ] } }
+```
+
+- `role` is `cover`, `inside` or `back`. Frame positions are mm from the page's top-left. A photo frame names its
+  photo by `photo` (a key of `pictures.photos`; `""` = empty frame). A text frame has its words per language in `text`;
+  the cover's title box may instead say `"from": "cover-title"` (= `book.json` `titles`).
+- Every page passes eBooks' frames rules (`frames.py`) for `layout.page` (Book Editor checks with the same rules,
+  `site/frames-page.js`, kept equal by the parity tests).
+- The file carries only the photos its pages use; it is never made with a photo missing.
+
+eBook Production reads `layout` + each `page` and keeps them as a layout of its own (its `source/layouts/own.json`
+`pages`), with the photos as that book's pictures. The Library and its reader accept such a file and ignore the layout.
 
 ---
 
