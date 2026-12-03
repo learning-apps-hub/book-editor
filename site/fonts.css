@@ -2,7 +2,7 @@
    Book pages (Layout preview and PDF, pdf.js) use eBooks' book faces: BookLatin = Gelasio; BookHan/Kana/Hangul = Noto Serif SC/JP/KR.
    The Noto files are big and not in the public repo yet (step 4 serves them from R2): where a file is absent the screen
    falls back to the system serif and PDF export of that script says the font is missing.
-   Template part fonts (eBooks' templates, templates.js PART_FONT_FILES): PartNunito, PartAndika = eBooks' own fontsource
+   Template part fonts (eBooks' templates; file list: pdf.js PART_FONT_FILES): PartNunito, PartAndika = eBooks' own fontsource
    files unpacked to TrueType (tools/make_part_fonts.py), latin + latin-ext split by unicode-range as eBooks does. */
 @font-face { font-family: 'Nunito'; src: url('fonts/Nunito.woff2') format('woff2'); font-weight: 200 1000; font-display: swap; }
 @font-face { font-family: 'Literata'; src: url('fonts/Literata.woff2') format('woff2'); font-weight: 200 900; font-display: swap; }

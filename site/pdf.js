@@ -274,8 +274,10 @@ export async function makePdf(data, { title = '', onStep: report = () => {} } = 
   // else Gelasio; a character Gelasio lacks falls to the Chinese font, when the book has it.
   const fontFor = (sc, family, cp) => {
     if (sc !== 'latin') return sc;
-    const f = firstFamily(family), key = isLatinExt(cp) ? f + '-ext' : f;
-    if (has[key]?.(cp)) return key;
+    // fontsource's latin-ext files lack ı Œ œ (the latin files have them): the browser then falls to the family's latin
+    // face, so try -ext, then the base file, before Gelasio (Larry's C1 on PR #41).
+    const f = firstFamily(family);
+    for (const key of isLatinExt(cp) ? [f + '-ext', f] : [f]) if (has[key]?.(cp)) return key;
     return !has.latin(cp) && used.han ? 'han' : 'latin';
   };
   let used;

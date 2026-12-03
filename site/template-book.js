@@ -129,7 +129,7 @@ async function measure(s, book, list, css) {
 export const siteCss = css => css.split('\n').filter(l => !l.startsWith('@font-face')).join('\n')
   + '\n.pg{font-variant-ligatures:none;font-kerning:normal;box-sizing:border-box}';
 
-// The template part fonts (fonts.css; templates.js PART_FONT_FILES), loaded when the stylesheet uses them.
+// The template part fonts (fonts.css; pdf.js PART_FONT_FILES: keep the two lists alike), loaded when the stylesheet uses them.
 export const PART_FAMILIES = ['PartNunito', 'PartAndika'];
 const FONT_PROBE = { latin: ['BookLatin', 'Hg'], han: ['BookHan', '狐'], kana: ['BookKana', 'の'], hangul: ['BookHangul', '이'] };
 
