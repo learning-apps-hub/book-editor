@@ -129,6 +129,9 @@ eq(E.clockS(1.5), '1.500s', 'seconds');
 // plan: which pages play, which are silent (format), which have no voice
 eq(E.plan({ story, shown, heard: takes, playable: new Set(['en/1', 'zh/1', 'en/2']) }), { pages: [1, 2], silent: [3], missing: [], langs: ['en', 'zh'] }, 'plan');
 eq(E.plan({ story, shown: ['zh'], heard: { 'zh/1': takes['zh/1'] }, playable: new Set() }), { pages: [], silent: [1], missing: [2], langs: ['zh'] }, 'plan: zh only');
+const story3 = [{ title: { en: 'Only a title' } }, { title: { en: 'T' }, text: { en: 'x.' } }], t3 = { 'en/2': { noTitle: true } };
+eq(E.plan({ story: story3, shown: ['en'], heard: t3, playable: new Set(['en/2']) }).missing, [1], 'plan, titles on: a title-only page is missing');
+eq(E.plan({ story: story3, shown: ['en'], heard: t3, playable: new Set(['en/2']), noTitle: true }), { pages: [2], silent: [], missing: [], langs: ['en'] }, 'plan, titles off: a title-only page has nothing to record');
 
 // size and cuts
 eq(E.pickSize(s => s <= 26), 26, 'biggest size that fits');
@@ -136,5 +139,21 @@ eq(E.pickSize(() => false), 19, 'none fits → smallest');
 eq(E.cutUnits(4, (a, b) => b - a <= 2), [2, 2], 'cut in twos');
 eq(E.cutUnits(3, () => false), [1, 1, 1], 'one unit per sheet at least');
 eq(E.cutUnits(3, () => true), [3], 'all fit');
+
+// B8 …81f7: a take recorded without the title: the title is printed with no id and gets no <par>; the story starts at 0
+{
+  const nt = { marks: [1.5, 4], dur: 6, n: pageSentences(story[0], 'en', undefined, true).length, hash: textHash(story[0], 'en', true), noTitle: true };
+  eq(nt.n, 3, 'noTitle take: 3 sentences');
+  const un = E.units(story[0], ['en'], E.skipOf({ 'en/1': nt }, ['en'], 1));
+  eq(un.map(x => [x.title?.i ?? null, x.sents.map(s => s.i)]), [[-1, [0, 1]], [null, [2]]], 'noTitle units: title i = -1, sentences from 0');
+  eq(E.skipOf({ 'en/1': nt, 'zh/1': { noTitle: 'yes' } }, ['en', 'zh'], 1), { en: true }, 'skipOf: only exactly true');
+  const fs = E.epubFiles({ ...base, shown: ['en'], takes: { 'en/1': nt }, audio: { 'en/1': { bytes: new Uint8Array([1]), dur: 6 } } });
+  const x1 = fs.find(f => f.path === 'OEBPS/p001.xhtml').bytes, s1 = fs.find(f => f.path === 'OEBPS/p001.smil').bytes;
+  ok(/<h2>The Sniff<\/h2>/.test(x1), 'skipped title printed, no span');
+  ok(!x1.includes('id="s-en-3"') && x1.includes('id="s-en-0"'), 'ids 0..2 only');
+  eq([...s1.matchAll(/#(s-[^"]+)"/g)].map(m => m[1]), ['s-en-0', 's-en-1', 's-en-2'], 'SMIL: no par for the title');
+  eq([...s1.matchAll(/clipBegin="([\d.]+)s" clipEnd="([\d.]+)s"/g)].map(m => [+m[1], +m[2]]), [[0, 1.5], [1.5, 4], [4, 6]], 'noTitle clips');
+  for (const f of fs) if (typeof f.bytes === 'string' && f.path !== 'mimetype') eq(wellFormed(f.bytes), '', `noTitle well-formed ${f.path}`);
+}
 
 console.log(`epub: ${n} passed`);

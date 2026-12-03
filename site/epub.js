@@ -6,7 +6,7 @@
 // page when a page's words do not fit at the smallest size, and the back cover. Each sheet with a voice has a SMIL file:
 // one <par> per sentence (its <span id>) with the stretch of that page's take (clipBegin / clipEnd).
 
-import { pageSentences, fillMarks, takeFit } from './voice.js';
+import { pageSentences, fillMarks, takeFit, hasTitle } from './voice.js';
 
 export const W = 1200, H = 800;
 export const SIZES = [34, 30, 26, 22, 19];          // words, px: the biggest at which every page fits
@@ -30,10 +30,12 @@ const key = (l, n) => `${l}/${n}`;
 /** The words of one book page, in units the layout can move to a following sheet: one per paragraph per shown language.
  *  [{ l, li, title: { i, s } | null, sents: [{ i, s }] }]. i = the sentence's number in pageSentences (the take's timing).
  *  The title shows only in the first language, as in the reader (another language's title sentence is not on the page). */
-export function units(page, shown) {
+export function units(page, shown, skip = {}) {
   const out = [];
   shown.forEach((l, li) => {
-    const all = pageSentences(page, l), title = li === 0 && all[0]?.p === -1 ? { i: 0, s: all[0].s } : null;
+    // skip[l] (B8 …81f7): this page was recorded without its title: printed as before, but with no id, so never lit
+    const all = pageSentences(page, l, undefined, !!skip[l]);
+    const title = li !== 0 ? null : all[0]?.p === -1 ? { i: 0, s: all[0].s } : skip[l] && hasTitle(page, l) ? { i: -1, s: String(page.title[l]) } : null;
     const byP = [];
     all.forEach((x, i) => { if (x.p >= 0) (byP[x.p] ||= []).push({ i, s: x.s }); });
     const ps = byP.filter(Boolean);
@@ -43,11 +45,14 @@ export function units(page, shown) {
   return out;
 }
 
+/** Which shown languages of page n were recorded without the title: { l: true }. */
+export const skipOf = (takes, shown, n) => Object.fromEntries(shown.filter(l => takes?.[key(l, n)]?.noTitle === true).map(l => [l, true]));
+
 /** The sheets of the book. cuts[n] = how many units go on each sheet of page n (from measuring; none = all on one). */
-export function sheets(story, shown, pics = {}, cuts = {}) {
+export function sheets(story, shown, pics = {}, cuts = {}, takes = {}) {
   const out = [{ kind: 'cover', file: 'p000', pic: pics.front || null }];
   story.forEach((page, idx) => {
-    const n = idx + 1, all = units(page, shown), sizes = cuts[n]?.length ? cuts[n] : [all.length];
+    const n = idx + 1, all = units(page, shown, skipOf(takes, shown, n)), sizes = cuts[n]?.length ? cuts[n] : [all.length];
     let at = 0;
     sizes.forEach((c, part) => {
       out.push({ kind: 'page', n, part, file: `p${String(n).padStart(3, '0')}${part ? '-' + (part + 1) : ''}`,
@@ -72,7 +77,7 @@ export function wordsHtml(sh) {
       close(); cur = u.l;
       html += `<div class="w${u.li ? ' second' : ''}" id="${blockId(u.l)}" lang="${xml(u.l)}" xml:lang="${xml(u.l)}">`;
     }
-    if (u.title) html += `<h2><span id="${spanId(u.l, u.title.i)}">${xml(u.title.s)}</span></h2>`;
+    if (u.title) html += u.title.i < 0 ? `<h2>${xml(u.title.s)}</h2>` : `<h2><span id="${spanId(u.l, u.title.i)}">${xml(u.title.s)}</span></h2>`;
     if (u.sents.length) html += `<p>${u.sents.map(x => `<span id="${spanId(u.l, x.i)}">${xml(x.s)}</span>`).join('')}</p>`;
   }
   close();
@@ -137,7 +142,7 @@ body { background: #FFFDF8; color: #2A2723; font-family: ui-rounded, -apple-syst
 /** Start and end second of every sentence of one take, or null when the words changed so much that the whole block lights. */
 function clips(take, page, l, dur) {
   if (takeFit(take, page, l) === 'changed') return null;
-  const sent = pageSentences(page, l), starts = fillMarks((take.marks || []).map(m => Math.min(m, dur)), sent.map(x => x.s.length), dur);
+  const sent = pageSentences(page, l, undefined, take.noTitle === true), starts = fillMarks((take.marks || []).map(m => Math.min(m, dur)), sent.map(x => x.s.length), dur);
   return starts.map((s, i) => [s, i + 1 < starts.length ? starts[i + 1] : dur]);
 }
 
@@ -159,7 +164,7 @@ export function smil(sh, story, takes, audio, seen) {
     }
     const firstOfPage = !seen.has(k);
     seen.add(k);
-    const ids = sh.units.filter(u => u.l === l).flatMap(u => [...(u.title ? [u.title.i] : []), ...u.sents.map(x => x.i)]);
+    const ids = sh.units.filter(u => u.l === l).flatMap(u => [...(u.title && u.title.i >= 0 ? [u.title.i] : []), ...u.sents.map(x => x.i)]);
     ids.forEach((i, j) => {
       const from = firstOfPage && j === 0 ? 0 : c[i][0], to = c[i][1];   // a sentence not on the page (another language's title): its time goes to the next one
       if (to - from <= 0.0005) return;
@@ -242,12 +247,14 @@ export const CONTAINER = `<?xml version="1.0" encoding="UTF-8"?>
 `;
 
 /** What the sheet tells before the file is saved. heard = { 'l/n': take } (the picked voice), shown = languages shown,
- *  playable = Set of 'l/n' whose audio Apple Books can play. → { pages: [n with a voice that plays], silent: [n recorded
+ *  playable = Set of 'l/n' whose audio Apple Books can play, noTitle = the titles switch is off (a page with only a title and
+ *  no take has nothing to record). → { pages: [n with a voice that plays], silent: [n recorded
  *  in a format Books cannot play], missing: [n with words but no voice], langs: [shown languages with a voice] } */
-export function plan({ story, shown, heard, playable }) {
+export function plan({ story, shown, heard, playable, noTitle = false }) {
   const pages = [], silent = [], missing = [], langs = shown.filter(l => story.some((_, i) => heard[key(l, i + 1)]));
   story.forEach((page, i) => {
-    const n = i + 1, ls = shown.filter(l => pageSentences(page, l).length);
+    const n = i + 1, nt = l => heard[key(l, n)] ? heard[key(l, n)].noTitle === true : noTitle;   // a take's own rule, else the switch
+    const ls = shown.filter(l => pageSentences(page, l, undefined, nt(l)).length);
     if (!ls.length) return;
     const rec = ls.filter(l => heard[key(l, n)]);
     if (rec.some(l => playable.has(key(l, n)))) pages.push(n);
@@ -263,7 +270,7 @@ export function plan({ story, shown, heard, playable }) {
 export function epubFiles(o) {
   const { story, shown } = o, lang = shown[0];
   const pics = { front: o.pics?.front, back: o.pics?.back, pages: o.pics?.pages || {} };
-  const all = sheets(story, shown, pics, o.cuts || {});
+  const all = sheets(story, shown, pics, o.cuts || {}, o.takes || {});
   const audio = {};
   for (const [k, a] of Object.entries(o.audio || {})) {
     const l = k.slice(0, k.lastIndexOf('/')), n = k.slice(k.lastIndexOf('/') + 1);

@@ -236,10 +236,13 @@ kept at `books/<id>/voices/<vid>/` in R2, outside the book's versions, so a new 
 the book removes them. `<vid>` is a 16-hex id per person, never the email. Readers' apps read:
 
 - `GET /library/<id>/voices.json` → `{ "voices": [{ "vid", "name", "mine", "state"?, "at", "langs": { "<lang>": { "pages": { "<n>":
-  { "f": "m4a" | "webm", "dur", "marks", "n", "hash", "at" } } } } }] }`: the voices an admin added to the book (`state`
+  { "f": "m4a" | "webm", "dur", "marks", "n", "hash", "at", "noTitle"? } } } } }] }`: the voices an admin added to the book (`state`
   `on`), plus the reader's own in any state (`draft`, `sent`, `on`); admins get all. A reader's new take on a voice that is `on` takes it
   back to `draft`: nobody else gets it until an admin adds it again. `marks[i]` = the second at which
   sentence i+1 starts; `n` = sentences on the page; `hash` = the page's words when it was recorded.
+  `noTitle: true` (since v0.15.0, optional) = the page was recorded without its title: the title is not one of the `n`
+  sentences, `marks` start at the story, and `hash` covers the page text only. Any other value is dropped; without it the
+  title (when the page has one) is sentence 0 as before.
 - `GET /library/<id>/voices/<vid>/<lang>/<n>.<f>` → one take (`audio/mp4` or `audio/webm`), same rule.
 
 Recording and sending: `PUT /api/voice/<id>/<lang>/<n>` (one take) and `POST /api/voice/<id>` (`send` / `remove`);
