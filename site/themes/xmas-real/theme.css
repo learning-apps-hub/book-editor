@@ -1,9 +1,9 @@
-/* Christmas scene, lifelike (1 Dec – 6 Jan). Slot placing and the moving parts are in read.css (.sc); this file sets only colours.
+/* Christmas scene, lifelike (1 Dec – 6 Jan). Slot placing and the moving parts are in read.css (.sc-scene); this file sets only colours.
    Room: Santa's log cabin, drawn once (credits in slots.json, shown by the ⓘ button). Train: from "Stylized Christmas Pack" by WillowBoxArt, CC-BY-4.0. */
-.sc[data-theme="xmas-real"] { --sc-glow: #FFB347; --sc-light: #FFE9A8; --sc-snow: #FFFFFF; }
-.sc[data-theme="xmas-real"] .sc-bk:nth-of-type(6n+1) .sc-plain { --c: #B8322F; }
-.sc[data-theme="xmas-real"] .sc-bk:nth-of-type(6n+2) .sc-plain { --c: #2E5A8C; }
-.sc[data-theme="xmas-real"] .sc-bk:nth-of-type(6n+3) .sc-plain { --c: #C98A12; }
-.sc[data-theme="xmas-real"] .sc-bk:nth-of-type(6n+4) .sc-plain { --c: #2F6B5E; }
-.sc[data-theme="xmas-real"] .sc-bk:nth-of-type(6n+5) .sc-plain { --c: #7A3B63; }
-.sc[data-theme="xmas-real"] .sc-bk:nth-of-type(6n+6) .sc-plain { --c: #3E8A7E; }
+.sc-scene[data-theme="xmas-real"] { --sc-glow: #FFB347; --sc-light: #FFE9A8; --sc-snow: #FFFFFF; }
+.sc-scene[data-theme="xmas-real"] .sc-bk:nth-of-type(6n+1) .sc-plain { --c: #B8322F; }
+.sc-scene[data-theme="xmas-real"] .sc-bk:nth-of-type(6n+2) .sc-plain { --c: #2E5A8C; }
+.sc-scene[data-theme="xmas-real"] .sc-bk:nth-of-type(6n+3) .sc-plain { --c: #C98A12; }
+.sc-scene[data-theme="xmas-real"] .sc-bk:nth-of-type(6n+4) .sc-plain { --c: #2F6B5E; }
+.sc-scene[data-theme="xmas-real"] .sc-bk:nth-of-type(6n+5) .sc-plain { --c: #7A3B63; }
+.sc-scene[data-theme="xmas-real"] .sc-bk:nth-of-type(6n+6) .sc-plain { --c: #3E8A7E; }
