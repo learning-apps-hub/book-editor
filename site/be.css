@@ -260,3 +260,6 @@ button.chip.vchip { min-height: 2.75rem; padding: 0 .9rem; border: 1px solid var
 .mk-bar { flex-wrap: wrap; gap: 8px; position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 6px 0; }
 .mk-slot { min-width: 0; }
 .mkhost { display: block; width: 100%; background: #EFE9DE; border-radius: 12px; overflow-x: auto; }
+/* Make a book: where her book is kept (signed out → sign in), a limit of her account near or reached (ownsync.js) */
+.mk-note { margin: 0; padding: 8px 12px; border-radius: 10px; background: #FFF4E0; color: #6B4A1F; overflow-wrap: anywhere; }
+.mk-own .mk-note { margin: 0 0 8px; }

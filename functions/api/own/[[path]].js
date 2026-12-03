@@ -1,0 +1,87 @@
+// Make a book (v0.16.0 B9, row …81d2): her own books, kept in her account (server/own.js has the store and the limits).
+//   GET    /api/own                         → { books: [{ id, changed, size }], usage, limits, near }
+//   GET    /api/own/<id>                    → the book record
+//   PUT    /api/own/<id>                    body = the book record (JSON ≤ 1 MB); a newer copy wins (changed), an older one is refused
+//   GET    /api/own/<id>/photos/<name>      → the photo (JPEG)
+//   PUT    /api/own/<id>/photos/<name>      body = the photo (JPEG ≤ 12 MB); header x-photo-size = "<w>x<h>"
+//   DELETE /api/own/<id>                    → the book and every photo of it
+// Signed in only; everything is under her own voice id, so nobody else's books can be named.
+import { sameOrigin, HttpError, json, errorResponse } from '../../../server/access.js';
+import { sessionUser, voiceIdOf } from '../../../server/session.js';
+import { listAll, deleteAll } from '../../../server/library.js';
+import { MAX_BOOKS, MAX_PHOTOS, MAX_BYTES, MAX_PHOTO, OWN_ID_RE, PHOTO_RE, ownPrefix, bookKey, photoKey, limits, usageOf, nearOf,
+  isJpeg, cleanBook } from '../../../server/own.js';
+
+const fail = e => { throw new HttpError(e.status || 400, e.message); };
+async function who(request, env, write) {
+  if (write) sameOrigin(request);
+  const me = await sessionUser(request, env);
+  return { me, vid: await voiceIdOf(env, me.email) };
+}
+const account = async (env, vid) => { const objects = await listAll(env, ownPrefix(vid), true); return { ...usageOf(objects), objects }; };
+const answer = (u, extra = {}) => json({ ok: true, ...extra, usage: u, limits: limits(), near: nearOf(u) });
+function route(params) {
+  const [id, sub, name, ...more] = [].concat(params.path || []);
+  if (id === undefined) return { list: true };
+  if (!OWN_ID_RE.test(id) || more.length) throw new HttpError(404, 'not-found');
+  if (sub === undefined) return { id };
+  if (sub !== 'photos' || !PHOTO_RE.test(name || '')) throw new HttpError(404, 'not-found');
+  return { id, name };
+}
+
+export async function onRequestGet({ request, env, params }) {
+  try {
+    const r = route(params), { vid } = await who(request, env, false);
+    if (r.list) { const { usage, books } = await account(env, vid); return answer(usage, { books }); }
+    const obj = await env.LIBRARY.get(r.name ? photoKey(vid, r.id, r.name) : bookKey(vid, r.id));
+    if (!obj) throw new HttpError(404, 'not-found');
+    const h = { 'content-type': r.name ? 'image/jpeg' : 'application/json; charset=utf-8', 'cache-control': 'private, no-store' };
+    if (r.name && obj.customMetadata?.size) h['x-photo-size'] = obj.customMetadata.size;
+    return new Response(obj.body, { headers: h });
+  } catch (e) { return errorResponse(e); }
+}
+
+export async function onRequestPut({ request, env, params }) {
+  try {
+    const r = route(params);
+    if (r.list) throw new HttpError(405, 'method');
+    const { vid } = await who(request, env, true);
+    const len = Number(request.headers.get('content-length') || 0);
+    const { usage, books, objects } = await account(env, vid);
+    if (!r.name) {
+      if (len > 1024 * 1024) throw new HttpError(413, 'too-big');
+      const text = await request.text();
+      let b; try { b = cleanBook(text, r.id); } catch (e) { fail(e); }
+      const n = new TextEncoder().encode(text).length;
+      const had = books.find(x => x.id === r.id);
+      if (!had && usage.books >= MAX_BOOKS) throw new HttpError(507, 'too-many-books');
+      if (had && had.changed && had.changed > b.changed) throw new HttpError(409, 'older');   // another device saved later
+      if (usage.bytes - (had?.size || 0) + n > MAX_BYTES) throw new HttpError(507, 'too-full');
+      await env.LIBRARY.put(bookKey(vid, r.id), text, { httpMetadata: { contentType: 'application/json' }, customMetadata: { changed: b.changed } });
+      const u = { ...usage, books: usage.books + (had ? 0 : 1), bytes: usage.bytes - (had?.size || 0) + n };
+      return answer(u);
+    }
+    if (len > MAX_PHOTO) throw new HttpError(413, 'too-big');
+    const size = /^[1-9][0-9]{0,4}x[1-9][0-9]{0,4}$/.test(request.headers.get('x-photo-size') || '') ? request.headers.get('x-photo-size') : '';
+    const buf = await request.arrayBuffer();
+    if (buf.byteLength > MAX_PHOTO) throw new HttpError(413, 'too-big');
+    if (!isJpeg(buf)) throw new HttpError(415, 'not-jpeg');
+    const key = photoKey(vid, r.id, r.name);
+    const old = objects.find(o => o.key === key);
+    if (!old && usage.photos >= MAX_PHOTOS) throw new HttpError(507, 'too-many-photos');
+    if (usage.bytes - (old?.size || 0) + buf.byteLength > MAX_BYTES) throw new HttpError(507, 'too-full');
+    await env.LIBRARY.put(key, buf, { httpMetadata: { contentType: 'image/jpeg' }, customMetadata: size ? { size } : {} });
+    return answer({ ...usage, photos: usage.photos + (old ? 0 : 1), bytes: usage.bytes - (old?.size || 0) + buf.byteLength });
+  } catch (e) { return errorResponse(e); }
+}
+
+export async function onRequestDelete({ request, env, params }) {
+  try {
+    const r = route(params);
+    if (r.list || r.name) throw new HttpError(405, 'method');
+    const { vid } = await who(request, env, true);
+    await deleteAll(env, (await listAll(env, `${ownPrefix(vid)}${r.id}/`)).map(o => o.key));
+    const { usage } = await account(env, vid);
+    return answer(usage);
+  } catch (e) { return errorResponse(e); }
+}

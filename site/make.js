@@ -7,9 +7,16 @@
 import * as Own from './own.js';
 import { FramesError } from './frames-page.js';
 import * as Shelf from './shelf.js';
+import * as Sync from './ownsync.js';
 
 let D = null;   // the app's parts: { S, T, esc, render, go, header, toast, makeAndSavePdf, langName, UI }
-export function init(deps) { D = deps; }
+export function init(deps) { D = deps; Sync.init(deps, synced); }
+// Her account answered (a save kept there, a limit, signed out): the words under the bar, without drawing the editor again.
+function synced() {
+  if (!MK.rec) return D.render();
+  const st = Sync.status(); if (st) bar(st);
+  const n = document.getElementById('mk-acct'); if (n) n.innerHTML = Sync.noteHtml();
+}
 
 const MK = { list: null, err: '', rec: null, id: '', pics: new Map(), host: null, ro: null, ed: null, key: '', hist: {},
   timer: 0, pend: null, saving: false, tok: 0, again: false, status: '', css: '', kitErr: false, start: null, del: false, busy: false };
@@ -32,24 +39,31 @@ async function kit() {
   }
   if (!window.FrameEditor || !window.FramesFit) throw new Error('kit');
 }
-export async function loadList() {
-  try { MK.list = (await Shelf.ownList()).sort((a, b) => String(b.changed).localeCompare(String(a.changed))); }
+async function readList() {
+  try { MK.list = (await Shelf.ownList()).filter(Sync.visible).sort((a, b) => String(b.changed).localeCompare(String(a.changed))); }
   catch (e) { console.warn('own books', e); MK.list = []; }
   for (const b of MK.list) if (!D.S.covers['own:' + b.id]) coverOf(b);
   D.render();
+}
+// My workshop: her books on this device at once, then level with her account (books from another device come down,
+// books made signed out go up).
+export async function loadList() {
+  await Sync.who();
+  await readList();
+  if (await Sync.sync()) await readList(); else D.render();
 }
 // The front cover's first photo, as a small picture for the workshop card.
 async function coverOf(b) {
   const f = b.pages[0]?.frames.find(x => x.kind === 'photo' && x.photo);
   if (!f) return;
-  const p = await Shelf.photoGet(b.id, f.photo).catch(() => null);
+  const p = await Shelf.photoGet(b.id, f.photo).catch(() => null) || await Sync.fetchPhoto(b.id, f.photo);
   if (p?.blob) { D.S.covers['own:' + b.id] = URL.createObjectURL(p.blob); D.render(); }
 }
 async function picsFor(rec) {
   for (const p of MK.pics.values()) URL.revokeObjectURL(p.url);
   MK.pics = new Map();
   await Promise.all([...Own.photosUsed(rec)].map(async name => {
-    const p = await Shelf.photoGet(rec.id, name).catch(() => null);
+    const p = await Shelf.photoGet(rec.id, name).catch(() => null) || await Sync.fetchPhoto(rec.id, name);
     if (p?.blob) MK.pics.set(name, { url: URL.createObjectURL(p.blob), w: p.w, h: p.h });
   }));
 }
@@ -60,9 +74,11 @@ export async function open(id) {
   D.render();
   try {
     await kit();
-    const rec = await Shelf.ownGet(id);
+    await Sync.who();
+    let rec = await Shelf.ownGet(id);
+    if (!rec && await Sync.sync()) rec = await Shelf.ownGet(id);   // a book of hers made on another device
     if (MK.id !== id) return;
-    if (!rec) MK.err = 'mkGone';
+    if (!rec || !Sync.visible(rec)) MK.err = 'mkGone';
     else { await picsFor(rec); MK.rec = rec; }
   } catch (e) { console.warn('make', e); if (MK.id === id) MK.err = 'mkKitFail'; }
   if (MK.id === id) { MK.busy = false; D.render(); }
@@ -89,7 +105,7 @@ export function ownShelf() {
   };
   return `<section class="shelf mk-own"><div class="shelf-h"><span class="dot" style="background:#8A5A2B"></span><b>${esc(T('mkOwnH'))}</b>`
     + `<span class="muted">· ${esc(T(MK.list.length === 1 ? 'books1' : 'booksN', { n: MK.list.length }))}</span></div>`
-    + `<div class="covers">${MK.list.map(card).join('')}</div></section>`;
+    + `${Sync.noteHtml()}<div class="covers">${MK.list.map(card).join('')}</div></section>`;
 }
 
 // ---- The start sheet ----
@@ -141,6 +157,7 @@ async function create() {
     try { rec = Own.newBook({ title: s.title.trim() || D.T('mkTitlePh'), languages: s.langs, w: z.w, h: z.h }); }
     catch (e) { s.busy = false; s.err = 'mkSizeBad'; return D.render(); }
     await Shelf.ownPut(rec);
+    Sync.book(rec);
     MK.start = null;
     MK.list = [rec, ...(MK.list || [])];
     D.go('make/' + rec.id);
@@ -162,6 +179,7 @@ export function screen() {
       <span id="mk-status" class="muted small" role="status">${esc(MK.status)}</span><div class="grow"></div>
       <button class="btn primary" data-act="mk-pdf" ${D.S.exporting ? 'disabled aria-busy="true"' : ''}>${esc(D.S.exporting ? T('making') : T('dlPdf'))}</button>
       <button class="btn danger" data-act="mk-del">${esc(T('mkDel'))}</button></div>
+    <div id="mk-acct">${Sync.noteHtml()}</div>
     <div class="xnote" role="note"><span class="xi" aria-hidden="true">i</span><div>${esc(T('mkHelp'))}${en}</div></div>
     <div id="mk-slot" class="mk-slot"></div></div>`;
 }
@@ -241,10 +259,11 @@ async function save() {
     const pages = Own.checkPages(rec, p.st.pages);
     const next = { ...rec, pages, hidden_spreads: p.st.hidden_spreads || [], changed: new Date().toISOString() };
     await Shelf.ownPut(next);
+    Sync.book(next);
     MK.rec = next;
     if (!redraw) MK.key = next.id + '|' + next.changed + '|' + D.S.ui;    // the editor already shows it
     const i = MK.list?.findIndex(b => b.id === next.id); if (i >= 0) MK.list[i] = next;
-    MK.status = D.T('saved');
+    MK.status = D.T(Sync.isIn() ? 'saving' : 'saved');   // signed in: "Saved in your account" once it is there
   } catch (e) {
     console.warn('make: save', e);
     D.toast(e instanceof FramesError ? e.message : D.T('mkSaveFail'));
@@ -260,6 +279,7 @@ async function uploadPhoto(file) {
   try {
     const p = await Own.shrinkPhoto(file);
     await Shelf.photoPut(rec.id, p.name, { blob: p.blob, w: p.w, h: p.h });
+    Sync.photo(rec.id, p.name, { blob: p.blob, w: p.w, h: p.h });
     MK.pics.set(p.name, { url: URL.createObjectURL(p.blob), w: p.w, h: p.h });
     bar('');
     return { photo: p.name, w: p.w, h: p.h };
@@ -281,10 +301,11 @@ async function pdf() {
   } finally { S.exporting = false; D.render(); }
 }
 async function remove() {
-  const id = MK.rec?.id;
+  const id = MK.rec?.id, gone = MK.rec;
   if (!id) return;
   MK.pend = null; clearTimeout(MK.timer);
   try { await Shelf.ownRemove(id); } catch (e) { console.warn('make: delete', e); return D.toast(D.T('mkSaveFail')); }
+  Sync.remove(gone);
   MK.list = (MK.list || []).filter(b => b.id !== id);
   delete MK.hist[id];
   if (D.S.covers['own:' + id]) { URL.revokeObjectURL(D.S.covers['own:' + id]); delete D.S.covers['own:' + id]; }
