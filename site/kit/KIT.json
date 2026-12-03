@@ -1,9 +1,9 @@
 {
  "from": "eBooks",
- "version": "v2.48.0",
- "commit": "app 45b08cd, books 666df55",
+ "version": "v2.48.1",
+ "commit": "app a38f65e, books 666df55",
  "files": {
-  "frames.js": "5ac217a5bb710e2d36d58dd1e49b29b846d1807af0e68c4382c1aff70e31206a",
+  "frames.js": "550cfbc09e18c812fd84f8c64cd68c9bee002570199b7b89a1caef4f4c5e67b7",
   "frames.css": "55b9d30152901a5e246d1711700eed3afe4f8a23e5b273876752ea1a108a2f90",
   "frames_fit.js": "07c92b215c694b1999fd4a5292cf8f9d9cb63535334f6c52a270a7951729098b",
   "frames_cases.json": "f2622b03f851e6c2386e2902ff458a8e7b49d00d741d18e2f881396e15bfcb20",
