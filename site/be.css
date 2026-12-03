@@ -232,3 +232,7 @@ mark.flash { outline-offset: 1px; }
 .seg.wrapseg button[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; }
 .pslist .psbook { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 12px 0; border-top: 1px solid var(--line); }
 .pslist .psbook b { font-family: var(--serif); font-size: 18px; }
+/* Tell the story (PR 2b): voices on a Library book, each a chip that asks before removing it. */
+.vctags { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .35rem; }
+button.chip.vchip { min-height: 2.75rem; padding: 0 .9rem; border: 1px solid var(--line, #ddd); font: inherit; font-weight: 700; cursor: pointer; }
+.vcrow .pm b { overflow-wrap: anywhere; }

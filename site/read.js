@@ -26,6 +26,7 @@ const ICON = {
   pause: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1.2"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2"/></svg>',
   mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
   again: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4.5h4.5"/></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
 };
 
@@ -164,9 +165,10 @@ export function readerHtml(d) {
       <p class="rd-vsum">${esc(T('rdVcCount', { n: e.n, m: e.m, lang: e.lang }))}</p>
       ${e.missing.length ? `<p class="rd-vmiss">${esc(T(e.missing.length === 1 ? 'rdVcMissing1' : 'rdVcMissingN', { list: e.list }))}
         <button class="rd-chip" data-act="rd-go" data-k="${e.missing[0]}">${esc(T('rdVcGoPage', { n: e.missing[0] }))}</button></p>` : ''}
-      <div class="rd-row">${e.n ? `<button class="rd-big" data-act="vc-from-start">${ICON.play}<span>${esc(T('rdVcFromStart'))}</span></button>` : ''}
+      ${sendHtml(T, esc, e.send).main}
+      <div class="rd-row">${e.n ? `<button class="rd-big${e.send?.pending ? ' soft' : ''}" data-act="vc-from-start">${ICON.play}<span>${esc(T('rdVcFromStart'))}</span></button>` : ''}
         <button class="rd-big soft" data-act="vc-mic">${esc(T('rdVcBackRead'))}</button></div>
-      <p class="rd-vlocal">${esc(T('rdVcLocal'))}</p></section>`;
+      ${sendHtml(T, esc, e.send).rest}</section>`;
   } else if (end) {
     body = `<section class="rd-end"><div class="rd-star" aria-hidden="true"></div><h2>${esc(T('rdEnd'))}</h2>
       <div class="rd-row"><button class="rd-big" data-act="rd-go" data-k="0">${ICON.read}<span>${esc(T('rdAgain'))}</span></button>
@@ -224,7 +226,10 @@ function footHtml(d, dots) {
   if (!V || end) return nav(prev + dots + next);
   let mid;
   if (V.mode === 'listen') {
-    mid = prev + `<button class="rd-play" data-act="vc-play" aria-label="${esc(T(V.playing ? 'rdVcPause' : 'rdVcListen'))}">${V.playing ? ICON.pause : ICON.play}</button>` + next;
+    const W = V.who, cur = W?.list.find(v => v.vid === W.cur) || W?.list[0];
+    const who = W ? `<div class="rd-vwho"><button class="rd-chip rd-vchip" data-act="vc-who" aria-haspopup="true" aria-expanded="${!!W.open}" aria-label="${esc(T('rdVcWho'))}: ${esc(cur.name)}"><span>${esc(cur.name)}</span><span aria-hidden="true">▾</span></button>
+      ${W.open ? `<div class="rd-vpop" role="group" aria-label="${esc(T('rdVcWho'))}">${W.list.map(v => `<button class="rd-chip" data-act="vc-pick" data-k="${esc(v.vid)}" aria-pressed="${v.vid === cur.vid}">${esc(v.name)}</button>`).join('')}</div>` : ''}</div>` : '';
+    mid = prev + `<div class="rd-vmid">${who}<button class="rd-play" data-act="vc-play" aria-label="${esc(T(V.playing ? 'rdVcPause' : 'rdVcListen'))}">${V.playing ? ICON.pause : ICON.play}</button>${W ? '<span class="rd-vbal" aria-hidden="true"></span>' : ''}</div>` + next;
   } else if (V.state === 'running') {
     mid = `<button class="rd-round rd-vx" data-act="vc-cancel" aria-label="${esc(T('rdVcCancel'))}">${ICON.close}</button>
       <span class="rd-time" role="timer" aria-label="${esc(T('rdVcRecording'))}"><i class="rd-dot" aria-hidden="true"></i><b>${esc(d.voice.time || '0:00')}</b></span>
@@ -242,6 +247,23 @@ function footHtml(d, dots) {
     mid = prev + big + next;
   }
   return `<div class="rd-foot">${V.note ? `<p class="rd-vnote" role="status">${esc(T(V.note))}</p>` : ''}${dots.replace('rd-dots', 'rd-dots thin').replace('rd-pn', 'rd-pn thin')}${nav(mid)}</div>`;
+}
+
+/** The End in record mode, the Send part: { main (above Listen / Back to reading), rest (at the bottom) }. s = { can, admin, state: 'none' | 'draft' | 'sent' | 'on', pending, busy, any, ask }.
+ *  Not in the Library (the sample book, a copy without a server): the voice stays on this device. */
+function sendHtml(T, esc, s) {
+  if (!s) return { main: '', rest: '' };
+  const remove = s.any ? (s.ask
+    ? `<div class="rd-vask" role="alertdialog" aria-labelledby="rd-vq"><p id="rd-vq">${esc(T('rdVcRemoveQ'))}</p><p class="rd-vlocal">${esc(T(s.can ? 'rdVcRemoveHelp' : 'rdVcRemoveHelpLocal'))}</p>
+        <div class="rd-row"><button class="rd-big soft" data-act="vc-remove-no">${esc(T('cancel'))}</button><button class="rd-big rd-vdanger" data-act="vc-remove-yes" ${s.busy ? 'disabled' : ''}>${esc(T('rdVcRemove'))}</button></div></div>`
+    : `<button class="rd-vlink" data-act="vc-remove" ${s.busy ? 'disabled' : ''}>${esc(T('rdVcRemove'))}</button>`) : '';
+  if (!s.can) return { main: '', rest: `<p class="rd-vlocal">${esc(T('rdVcLocal'))}</p>${remove}` };
+  let main = '';
+  if (s.busy) main = `<p class="rd-vsent" role="status">${esc(s.busy.m ? T('rdVcSending', { n: s.busy.n, m: s.busy.m }) : T('saving'))}</p>`;
+  else if (s.pending) main = `<div class="rd-row"><button class="rd-big rd-vsend" data-act="vc-send">${ICON.send}<span>${esc(T(s.admin ? 'rdVcAdd' : s.state === 'sent' || s.state === 'on' ? 'rdVcSendAgain' : 'rdVcSend'))}</span></button></div>`;
+  else if (s.state === 'sent') main = `<p class="rd-vsent" role="status">${esc(T('rdVcSent'))}</p>`;
+  else if (s.state === 'on') main = `<p class="rd-vsent" role="status">${esc(T('rdVcOn'))}</p>`;
+  return { main, rest: remove };
 }
 
 /** Story fit (Owner 2026-12-02): a page should fit in one or two screens. True when the words run past two
