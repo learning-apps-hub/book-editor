@@ -224,6 +224,7 @@ function onRoute() {
     flushSave();
     Object.assign(S, { pop: null, delC: null, editC: null, sendAsk: null });
   }
+  if (GAL.id && !(r.view === 'book' && r.id === GAL.id && r.tab === 'layout')) galleryClose();   // left the Layout tab: nothing stays tried
   if (r.view === 'book' && r.tab === 'story') S.scene[r.id] = r.n;
   if (r.view === 'book' && !S.me && !S.nameSheet) openId();
   if (r.view !== 'book') S.nameSheet = false;
@@ -1395,7 +1396,9 @@ const OLD_TARGETS = { tv: 'tpl:tv', a5: 'tpl:a5', custom: 'tpl:book' };
 const DEFAULT_TARGET = 'tpl:a5';
 const knownTarget = t => t === 'changes' || (TB.TARGET.test(t || '') && (!TB.kit() || !!TB.template(TB.idOf(t))));
 const savedTarget = rec => OLD_TARGETS[rec.layout?.target] || rec.layout?.target;
-const firstTarget = () => knownTarget(DEFAULT_TARGET) ? DEFAULT_TARGET : TB.targetOf(tplOffered()[0]?.id || 'a5');
+// The first template shown: A5 when it is on offer (the creator's ticks, tplOffered), else the first one offered.
+const firstTarget = () => { const on = tplOffered(), a5 = TB.idOf(DEFAULT_TARGET);
+  return TB.targetOf((on.find(x => x.id === a5) || on[0])?.id || a5); };
 // While the Gallery is open, the template being tried is shown (and exported) without being saved.
 const layoutTarget = rec => { if (GAL.id === rec.id && GAL.try) return GAL.try; const t = savedTarget(rec); return knownTarget(t) ? t : firstTarget(); };
 const targetName = target => target === 'changes' ? T('targetChanges') : TB.template(TB.idOf(target))?.name || TB.idOf(target) || target;
@@ -1495,6 +1498,10 @@ async function libPdf(id) {
     const data = await TB.buildTemplate({ book, story: lines, languages: settings.languages, templateId: TB.idOf(target), urls, languageMeta, bookKey: 'lib:' + id });
     const name = `${titleOf(book.titles, book.languages, S.ui).replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'book'} - ${targetName(target)}.pdf`;
     await makeAndSavePdf(book, data, name);
+  } catch (e) {                                              // the book or its template could not be read: say so, never stop silently
+    window.bePdf = { error: e?.code || String(e) };
+    console.warn('Library PDF failed', e);
+    toast(T('pdfFail'));
   } finally { S.libPdf = null; render(); }
 }
 const layRow = (label, control) => `<div class="sl">${esc(label)}</div><div class="sc">${control}</div>`;
