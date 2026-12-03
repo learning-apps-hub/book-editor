@@ -77,6 +77,32 @@ const scT = R.sceneHtml({ T: T2, esc, id: 'xmas', base: 'b/', slots: { wide: { t
 eq((scT.match(/sc-toy/g) || []).length, 2, 'toys: floor spots then mantel; more toys than spots → the rest wait');
 eq(/class="sc-p sc-toy" style="--x:20%;[^"]*--tx:39%;[^"]*" data-act="rd-open" data-k="n" data-at="2" aria-label="Nut"><img src="library\/n\/toy.png\?1"/.test(scT), true, 'first toy on the floor, opens its book');
 eq(/class="sc-p sc-toy sc-ow" style="--x:31%;[^"]*" data-act="rd-open" data-k="m"/.test(scT), true, 'second on the mantel (wide only here)');
+// Santa, the guide (row …8115): only a room with his own pictures; welcome → stops → end; sitting = a tap target
+{
+  const gs = { wide: { santa: { x: 48, y: 34, w: 14, h: 51 }, guide: { wave: { x: 46, y: 35, w: 15, h: 50 }, talk: { x: 46, y: 35, w: 16, h: 50 }, sit: { x: 60, y: 44, w: 12, h: 38 } } },
+    tall: { santa: { x: 34, y: 32, w: 40, h: 57 }, guide: { wave: { x: 30, y: 33, w: 44, h: 57 }, talk: { x: 31, y: 33, w: 46, h: 57 }, sit: { x: 0, y: 37, w: 36, h: 48 } } } };
+  const TG = (k, v) => v ? `${k}[${Object.values(v).join(',')}]` : k, stops = ['shelf', 'read', 'lang', 'voice', 'more'];
+  const G = (g, slots = gs) => R.sceneHtml({ T: TG, esc, id: 'xmas-real', base: 't/', slots, books: [], guide: { stops, name: 'Mia', editor: false, ...g } });
+  const hi = G({ at: 0 });
+  eq(hi.includes('gdHi[Mia]') && hi.includes('data-act="gd-show"') && hi.includes('data-act="gd-sit"') && !hi.includes('gd-x'), true, 'welcome: his name, Show me, Not now, no ✕');
+  eq(hi.includes('srcset="t/santa-wave-tall.webp"') && hi.includes('src="t/santa-wave-wide.webp"') && !hi.includes('santa-talk'), true, 'welcome: he waves (both shapes)');
+  eq(G({ at: 0, name: '' }).includes('gdHiAnon'), true, 'welcome without a name');
+  const s1 = G({ at: 1 });
+  eq(s1.includes('data-stop="shelf"') && s1.includes('gdShelf') && s1.includes('gdCount[1,5]') && s1.includes('data-act="gd-next"') && s1.includes('class="gd-x"'), true, 'stop 1: the shelf, 1 of 5, Next, ✕');
+  eq(s1.includes('santa-talk') && s1.includes('sc-gd-alt'), true, 'a stop: talking, with the wave picture taking turns');
+  eq(s1.includes('class="gd-bub gd-r"') && s1.includes('left:63%;'), true, 'wide: the bubble on his right when a third of the room is free there');
+  eq(G({ at: 1 }, { wide: { guide: { talk: { x: 70, y: 30, w: 15, h: 50 } } }, tall: {} }).includes('class="gd-bub gd-l"'), true, 'no room on his right → on his left');
+  eq(G({ at: 5, editor: true }).includes('gdMoreEd') && G({ at: 5 }).includes('gdMore<'), true, 'the ⋯ stop: editors also hear about their shelf');
+  const end = G({ at: 6 });
+  eq(end.includes('data-stop="end"') && end.includes('gdEnd') && end.includes('gdBye'), true, 'the end: That\'s all, Bye');
+  const sit = G({ at: null, fresh: true });
+  eq(/class="sc-p sc-gd sc-gd-sit sc-gd-new" style="--x:60%;[^"]*--tx:0%;[^"]*" data-act="gd-start" aria-label="gdAgain"/.test(sit) && sit.includes('santa-sit-wide.webp') && !sit.includes('gd-bub'), true, 'after the tour he sits, fades in once, a tap starts again');
+  eq(G({ at: null }).includes('sc-gd-new'), false, 'no fade on later renders');
+  const cartoon = G({ at: 0 }, { wide: { santa: { x: 59, y: 49, w: 8, h: 19 } }, tall: {} });
+  eq(cartoon.includes('gd-') || cartoon.includes('sc-gd'), false, 'a room without his pictures (cartoon fallback): no guide');
+  eq(R.sceneHtml({ T: TG, esc, id: 'x', base: 't/', slots: gs, books: [] }).includes('gd-'), false, 'no guide data → no Santa');
+  eq(R.GUIDE_STOPS.join(), 'shelf,read,lang,voice,more', 'the stops, in the order of the app\'s jobs');
+}
 eq(R.homeHtml({ T, esc, books: [], scene: '<section class="sc-scene"></section>', keep: null, uiName: 'English' }).indexOf('class="sc-scene"') > 0, true, 'home carries the scene');
 // B8 record mode: chips with count + ring, the titles switch, underlined recorded words, a skipped title, the pill, Pause,
 // the long-book line, Apple Books on the record End page
