@@ -1398,12 +1398,13 @@ const DEFAULT_TARGET = 'tpl:a5';
 // One of her own layouts (row …81ac slice 2) is 'tpl:my-xxxxxx': her changes over the eBooks template it came from.
 // A book keeps its own copy in settings[target] ({ from, name, look, languages }), so a layout changed or deleted later
 // leaves it as it is; trying one in the Gallery (or a book with no copy yet) takes the layout's own settings.
+// Its name follows a rename (Larry's note 1 on PR #44): the line, the Gallery, the Preview and the PDF name all say the same.
 const isMine = t => /^my-/.test(TB.idOf(t) || '');
 function mineCopy(rec, target) {
   const saved = rec?.layout?.settings?.[target], lay = ML.get(TB.idOf(target));
   const trying = !!rec && GAL.id === rec.id && GAL.try === target;
   if (lay && (trying || !saved?.from)) return { from: lay.from, look: lay.look || {}, name: lay.name };
-  return saved?.from ? { from: saved.from, look: saved.look || {}, name: saved.name || '' } : null;
+  return saved?.from ? { from: saved.from, look: saved.look || {}, name: lay?.name || saved.name || '' } : null;
 }
 // The eBooks template a target draws on.
 const baseId = (rec, target) => isMine(target) ? mineCopy(rec, target)?.from || null : TB.idOf(target);
@@ -2532,7 +2533,7 @@ async function loadMe() {
 
 S.route = parseRoute();
 Make.init({ S, T, esc, render, go, header, toast, makeAndSavePdf, langName: c => langName(c), UI });
-ML.init(() => render());
+ML.init(() => render(), () => toast(T('lsFullSyncT', { max: ML.MAX })));
 render();
 loadMe();
 loadShelf();
