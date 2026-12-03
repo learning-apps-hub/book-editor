@@ -976,9 +976,9 @@ async function api(method, path, body) {
 }
 const errText = code => UI.en['err_' + String(code).replace(/-/g, '_')] ? T('err_' + code.replace(/-/g, '_')) : T('saveFail');
 async function loadAccount() {
-  if (S.acct && S.acct !== 'none') { if (S.acct.role === 'admin') { if (!S.people) loadPeople(); loadAdminBooks(); loadInbox(); loadAdminVoices(); } return; }
+  if (S.acct && S.acct !== 'none') { if (S.acct.role === 'admin') { if (!S.people) loadPeople(); loadAdminBooks(); loadInbox(); loadAdminVoices(); loadTplKit(); } return; }
   try { S.acct = await api('GET', 'api/me'); } catch { S.acct = 'none'; }
-  if (S.acct !== 'none' && S.acct.role === 'admin') { loadAdminBooks(); loadInbox(); loadAdminVoices(); return loadPeople(); }
+  if (S.acct !== 'none' && S.acct.role === 'admin') { loadAdminBooks(); loadInbox(); loadAdminVoices(); loadTplKit(); return loadPeople(); }
   render();
 }
 async function loadPeople() {
@@ -1072,7 +1072,38 @@ function settingsView() {
     ${canPasskey() ? `<button class="btn bigbtn${a.passkeys ? '' : ' primary'}" data-act="pk-save" ${S.pBusy ? 'disabled aria-busy="true"' : ''}>${esc(T('pkSaveHere'))}</button>` : ''}
     ${a.role === 'admin' ? `<p class="muted">${esc(T(a.hasPasscode ? 'passSet' : 'passNone'))}</p>${passForm}` : ''}
     <a class="btn bigbtn" href="/signout">${esc(T('signOut'))}</a></section>`;
-  return `<div class="home">${head}${acct}${a.role === 'admin' ? inboxCard() + booksCard() + peopleCard(a) : ''}</div>`;
+  return `<div class="home">${head}${acct}${a.role === 'admin' ? inboxCard() + booksCard() + templatesCard() + peopleCard(a) : ''}</div>`;
+}
+// ---- Admin: which of eBooks' templates Book Editor offers in Export to (B10 …8176; server/settings.js). None ticked = all. ----
+const loadTplKit = () => { if (!TB.kit()) TB.loadKit().then(render, e => console.warn('templates kit', e)); };
+const tplTicks = () => S.tplDraft || S.acct?.templates || [];
+function templatesCard() {
+  const all = TB.kit()?.templates, ticks = tplTicks(), on = (all || []).filter(x => ticks.includes(x.id)).length;
+  const dirty = !!S.tplDraft && S.tplDraft.join() !== (S.acct?.templates || []).join();
+  const list = !all ? `<div class="loading">${esc(T('loading'))}</div>` : `<div class="laylist" role="group" aria-label="${esc(T('tplOfferT'))}">${all.map(x => {
+    const ck = ticks.includes(x.id);
+    return `<label class="layrow${ck ? ' on' : ''}"><input type="checkbox" data-tpl-tick value="${esc(x.id)}" ${ck ? 'checked' : ''}><span class="layname"><b>${esc(x.name || x.id)}</b></span></label>`; }).join('')}</div>
+    <p class="muted">${esc(on ? T('tplOfferN', { n: on, total: all.length }) : T('tplOfferAll', { total: all.length }))}</p>`;
+  return `<section class="card setcard"><h2>${esc(T('tplOfferT'))}</h2><p class="muted">${esc(T('tplOfferHelp'))}</p>${list}
+    <button class="btn primary bigbtn" data-act="tpl-save" ${!dirty || S.tplBusy ? 'disabled' : ''}${S.tplBusy ? ' aria-busy="true"' : ''}>${esc(T('save'))}</button></section>`;
+}
+function tplTick(id, on) {
+  const all = (TB.kit()?.templates || []).map(x => x.id), now = new Set(tplTicks());
+  if (on) now.add(id); else now.delete(id);
+  S.tplDraft = all.filter(x => now.has(x)); render();
+}
+async function saveTplTicks() {
+  if (!S.tplDraft || S.tplBusy) return;
+  S.tplBusy = true; render();
+  try { const r = await api('PUT', 'api/admin/settings', { templates: S.tplDraft }); S.acct.templates = r.templates; S.tplDraft = null; toast(T('tplSavedT')); }
+  catch (e) { toast(errText(e.code)); }
+  S.tplBusy = false; render();
+}
+// The templates in the Export-to menu: the ticked ones that this kit has, else all of them.
+function tplOffered() {
+  const all = TB.kit()?.templates || [], t = (S.acct && S.acct !== 'none' && S.acct.templates) || [];
+  const on = all.filter(x => t.includes(x.id));
+  return on.length ? on : all;
 }
 function peopleCard(a) {
   const f = S.pForm, seg = (name, k, opts) => `<div class="seg" role="group" aria-label="${esc(T(name))}">${opts.map(([v, l]) =>
@@ -1531,8 +1562,8 @@ function layoutView(rec) {
   const target = layoutTarget(rec), st = layoutSettings(rec, target), data = layoutData(rec), over = overflowMap();
   const selected = S.layoutScene[rec.id] ?? 0;
   const missing = Object.fromEntries(data.missingTitles.map(x => [x.spread, x.languages]));
-  const tpls = (TB.kit()?.templates || []).map(x => [TB.targetOf(x.id), x.name || x.id]);
-  if (TB.idOf(target) && !tpls.some(([k]) => k === target)) tpls.unshift([target, targetName(target)]);   // kit still loading
+  const tpls = tplOffered().map(x => [TB.targetOf(x.id), x.name || x.id]);
+  if (TB.idOf(target) && !tpls.some(([k]) => k === target)) tpls.unshift([target, targetName(target)]);   // kit still loading, or no longer offered: her pick stays
   const options = Layout.TARGETS.map(([k, key]) => `<option value="${k}" ${k === target ? 'selected' : ''}>${esc(T(key))}</option>`).join('')
     + (tpls.length ? `<optgroup label="${esc(T('tplGroup'))}">${tpls.map(([k, name]) => `<option value="${esc(k)}" ${k === target ? 'selected' : ''}>${esc(name)}</option>`).join('')}</optgroup>` : '');
   const exportLabel = S.exporting ? T('making') : target === 'changes' ? T(rec.sent ? (rec.sent.via === 'inbox' ? 'saveCopy' : 'saveAgain') : 'sendBack') : T('exportA');
@@ -1963,6 +1994,7 @@ document.addEventListener('click', e => {
   if (a === 'bk-remove-no') { S.bkRemove = null; return render(); }
   if (a === 'bk-remove-yes') return removeBook(S.bkRemove);
   if (a === 'ib-done') return inboxDone(k);
+  if (a === 'tpl-save') return saveTplTicks();
   if (a === 'q-yes') return approveRequest(k);
   if (a === 'q-no') return declineRequest(k);
   if (a === 'join-copy') return copyJoinLink();
@@ -2307,6 +2339,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const rec = S.mine?.rec, el = e.target;
+  if (el.matches('[data-tpl-tick]')) return tplTick(el.value, el.checked);
   if (rec && S.route.tab === 'layout') {
     if (el.id === 'xt') { const target = knownTarget(el.value) ? el.value : 'a5'; setLayout(rec, target, layoutSettings(rec, target)); render(); return; }
     if (el.matches('[data-lay-page]')) { const [w, h] = el.value.split(',').map(Number); patchLayout(rec, { page: { w, h } }); return; }
