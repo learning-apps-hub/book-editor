@@ -138,6 +138,7 @@ html.rdmode body {
 /* ---------- Santa, the guide (read.js guideHtml, row …8115). Standing for the tour, sitting after it (a tap starts it again).
    His pictures are cut to their own boxes (slots.guide); the bubble is beside him when the room is wide enough, else under it. */
 .sc .sc-gd { z-index: 3; }
+.sc .sc-gd-sit { z-index: 1; }   /* sitting, he is part of the room: books and toys stay above him, seen and tappable (C1, PR #36) */
 .sc-gd picture, .sc-gd img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .sc-gd img { object-fit: contain; pointer-events: none; -webkit-user-drag: none; user-select: none; }
 .sc-gd-sit { padding: 0; border: 0; background: none; cursor: pointer; min-width: 44px; min-height: 44px; border-radius: 1.5cqw; transition: filter .2s; }
