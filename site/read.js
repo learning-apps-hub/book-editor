@@ -89,7 +89,7 @@ export function sceneHtml(d) {
   const credits = (W.credits || H.credits || []).map(c => `<li>${esc(T('scCredit', { title: c.title, author: c.author, licence: c.licence }))}${
     /^https:\/\//.test(c.source || '') ? ` · <a href="${esc(c.source)}" target="_blank" rel="noopener">${esc(new URL(c.source).host)}</a>` : ''}</li>`).join('');
   const G = d.guide ? guideHtml(d, at, num) : { room: '', bubble: '' };
-  return `<div class="sc-wrap"><section class="sc" data-theme="${esc(d.id)}" aria-label="${esc(T('scShelf'))}">
+  return `<div class="sc-wrap"><section class="sc-scene" data-theme="${esc(d.id)}" aria-label="${esc(T('scShelf'))}">
     <picture><source media="(max-width: 600px)" srcset="${esc(base)}room-tall.webp" width="${num(H.size?.[0])}" height="${num(H.size?.[1])}">
       <img class="sc-room" src="${esc(base)}room-wide.webp" alt="" width="${num(W.size?.[0])}" height="${num(W.size?.[1])}"></picture>
     ${W.fire || H.fire ? `<i ${at('sc-fire', W.fire, H.fire)}></i>` : ''}

@@ -79,11 +79,11 @@ html.rdmode body {
 /* ---------- Holiday scene (read.js sceneHtml; themes/themes.json). Colours come from themes/<id>/theme.css. ----------
    The room is one picture per screen shape (tall at ≤ 600 px); parts sit in % of it, sizes in cqw of the scene.
    Moving parts are CSS only and never move a control; all off under prefers-reduced-motion (train hidden). */
-.sc { --sc-glow: #FFB347; --sc-light: #FFE9A8; --sc-snow: #fff;
+.sc-scene { --sc-glow: #FFB347; --sc-light: #FFE9A8; --sc-snow: #fff;
   position: relative; container-type: inline-size; margin: 0; aspect-ratio: 2 / 1; overflow: hidden;
   border-radius: 2rem; background: #E9D9BE; box-shadow: 0 10px 30px rgb(80 60 20 / .14); }
 .sc-wrap { position: relative; margin: 1.2rem 0 0; container: scw / inline-size; }
-.sc picture, .sc-room { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.sc-scene picture, .sc-room { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .sc-room { object-fit: cover; }
 .sc-p { position: absolute; left: var(--x); top: var(--y); width: var(--w); height: var(--h); }
 .sc-ot { display: none; }
@@ -121,7 +121,7 @@ html.rdmode body {
 .sc-info a { color: var(--green-d); }
 @media (max-width: 600px) {
   .sc-wrap { margin-top: 1rem; }
-  .sc { aspect-ratio: 1170 / 1462; margin: 0 -1rem; border-radius: 0; }
+  .sc-scene { aspect-ratio: 1170 / 1462; margin: 0 -1rem; border-radius: 0; }
   .sc-p { left: var(--tx); top: var(--ty); width: var(--tw); height: var(--th); }
   .sc-ow { display: none; }
   .sc-ot { display: block; }
@@ -137,8 +137,8 @@ html.rdmode body {
 
 /* ---------- Santa, the guide (read.js guideHtml, row …8115). Standing for the tour, sitting after it (a tap starts it again).
    His pictures are cut to their own boxes (slots.guide); the bubble is beside him when the room is wide enough, else under it. */
-.sc .sc-gd { z-index: 3; }
-.sc .sc-gd-sit { z-index: 1; }   /* sitting, he is part of the room: books and toys stay above him, seen and tappable (C1, PR #36) */
+.sc-scene .sc-gd { z-index: 3; }
+.sc-scene .sc-gd-sit { z-index: 1; }   /* sitting, he is part of the room: books and toys stay above him, seen and tappable (C1, PR #36) */
 .sc-gd picture, .sc-gd img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .sc-gd img { object-fit: contain; pointer-events: none; -webkit-user-drag: none; user-select: none; }
 .sc-gd-sit { padding: 0; border: 0; background: none; cursor: pointer; min-width: 44px; min-height: 44px; border-radius: 1.5cqw; transition: filter .2s; }
