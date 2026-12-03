@@ -9,7 +9,7 @@ await writeFile(join(dir, 'i18n.mjs'), await readFile(new URL('../i18n.js', impo
 const { UI } = await import(join(dir, 'i18n.mjs'));
 let pass = 0;
 // The same word in that language (or a name): allowed to equal English.
-const SAME = { all: ['loginGoogle', 'fe_inMm'], fr: ['mkPages1', 'mkPagesN', 'pageN', 'page_a4p', 'roleAdmin', 'versionN', 'rdVcPause', 'fe_zoom'], de: ['layout', 'psLayout', 'page_43', 'roleAdmin', 'versionN', 'rdVcPause', 'fe_zoom', 'fe_text', 'fe_addTextBox'],
+const SAME = { all: ['loginGoogle', 'fe_inMm'], fr: ['mkPages1', 'mkPagesN', 'pageN', 'page_a4p', 'lsPages', 'roleAdmin', 'versionN', 'rdVcPause', 'fe_zoom'], de: ['layout', 'psLayout', 'page_43', 'roleAdmin', 'versionN', 'rdVcPause', 'fe_zoom', 'fe_text', 'fe_addTextBox'],
   es: ['roleAdmin'], pl: ['page_43'] };
 const holes = s => (String(s).match(/\{[a-z]+\}/g) || []).sort();
 const en = UI.en, codes = Object.keys(UI).filter(c => c !== 'en');

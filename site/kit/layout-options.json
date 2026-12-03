@@ -1,0 +1,112 @@
+{
+ "font_sets": [
+  {
+   "id": "classic-storybook",
+   "name": "Classic Storybook",
+   "for": "Traditional tales and timeless adventures",
+   "font": "book",
+   "title": "6B3E26",
+   "body": "243447",
+   "accent": "A05A00"
+  },
+  {
+   "id": "bright-early-reader",
+   "name": "Bright Early Reader",
+   "for": "First readers and learning stories",
+   "font": "andika",
+   "title": "124E78",
+   "body": "1F3A3D",
+   "accent": "8A4B08"
+  },
+  {
+   "id": "playful-giggles",
+   "name": "Playful Giggles",
+   "for": "Funny stories and lively characters",
+   "font": "nunito",
+   "title": "6A1B5B",
+   "body": "3F2D46",
+   "accent": "B23A48"
+  },
+  {
+   "id": "calm-bedtime",
+   "name": "Calm Bedtime",
+   "for": "Gentle routines and sleepy stories",
+   "font": "book",
+   "title": "3B3A70",
+   "body": "263238",
+   "accent": "8A5A00"
+  },
+  {
+   "id": "woodland-nature",
+   "name": "Woodland Nature",
+   "for": "Outdoor adventures and animal stories",
+   "font": "andika",
+   "title": "2F5D3A",
+   "body": "2D3A2E",
+   "accent": "7A4E00"
+  },
+  {
+   "id": "festive-celebration",
+   "name": "Festive Celebration",
+   "for": "Holidays birthdays and special occasions",
+   "font": "nunito",
+   "title": "7A1F1F",
+   "body": "3B2F2F",
+   "accent": "8B3A00"
+  }
+ ],
+ "pages": [
+  {
+   "id": "a4p",
+   "name": "A4 portrait",
+   "w": 210,
+   "h": 297
+  },
+  {
+   "id": "a4l",
+   "name": "A4 landscape",
+   "w": 297,
+   "h": 210
+  },
+  {
+   "id": "169",
+   "name": "Widescreen 16:9",
+   "w": 297,
+   "h": 167.1
+  },
+  {
+   "id": "43",
+   "name": "Tablet 4:3",
+   "w": 240,
+   "h": 180
+  }
+ ],
+ "sheets": [
+  {
+   "id": "a4l",
+   "name": "A4 landscape",
+   "w": 297,
+   "h": 210
+  },
+  {
+   "id": "a3l",
+   "name": "A3 landscape",
+   "w": 420,
+   "h": 297
+  }
+ ],
+ "part_fonts": [
+  {
+   "id": "",
+   "name": "Book"
+  },
+  {
+   "id": "andika",
+   "name": "Andika (easy reading)"
+  },
+  {
+   "id": "nunito",
+   "name": "Nunito (rounded)"
+  }
+ ]
+}

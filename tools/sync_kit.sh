@@ -22,10 +22,11 @@ for f in frames.css frames_fit.js frames_cases.json; do
 done
 python3 -B "$tools/frames.py" --template > "$kit/template-own.json"
 python3 -B "$here/tools/sync_templates.py" "$eb/books/templates" "$kit"
+git -C "$eb/app" show "$version:factory/web/app.js" | python3 -B "$here/tools/sync_layout_options.py" "$kit/layout-options.json"
 (cd "$kit" && python3 - "$version" "$commit" <<'PY'
 import hashlib, json, sys
 from pathlib import Path
-names = ['frames.js', 'frames.css', 'frames_fit.js', 'frames_cases.json', 'template-own.json', 'base-look.json', 'templates.json']
+names = ['frames.js', 'frames.css', 'frames_fit.js', 'frames_cases.json', 'template-own.json', 'base-look.json', 'templates.json', 'layout-options.json']
 files = {n: hashlib.sha256(Path(n).read_bytes()).hexdigest() for n in names}
 Path('KIT.json').write_text(json.dumps({'from': 'eBooks', 'version': sys.argv[1], 'commit': sys.argv[2], 'files': files}, indent=1) + '\n')
 PY
