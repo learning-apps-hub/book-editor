@@ -5,6 +5,7 @@
 //   books/<id>/voices/<vid>/<lang>/<n>.<f>     one take (f = 'm4a' | 'webm')
 // vid = voiceIdOf(email) (server/session.js): never the email. Who hears a voice: everyone who may read the book once an
 // admin added it ('on'); before that only the recorder and admins (design C1, "author adds first").
+// A reader's new take on an added voice takes it back to 'draft' (hidden from others) until an admin adds it again.
 import { HttpError } from './access.js';
 
 export const MAX_TAKE = 3 * 1024 * 1024, MAX_TAKES = 400, MAX_VOICES = 20, MAX_PAGE = 999;

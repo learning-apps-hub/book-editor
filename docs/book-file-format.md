@@ -237,7 +237,8 @@ the book removes them. `<vid>` is a 16-hex id per person, never the email. Reade
 
 - `GET /library/<id>/voices.json` → `{ "voices": [{ "vid", "name", "mine", "state"?, "at", "langs": { "<lang>": { "pages": { "<n>":
   { "f": "m4a" | "webm", "dur", "marks", "n", "hash", "at" } } } } }] }`: the voices an admin added to the book (`state`
-  `on`), plus the reader's own in any state (`draft`, `sent`, `on`); admins get all. `marks[i]` = the second at which
+  `on`), plus the reader's own in any state (`draft`, `sent`, `on`); admins get all. A reader's new take on a voice that is `on` takes it
+  back to `draft`: nobody else gets it until an admin adds it again. `marks[i]` = the second at which
   sentence i+1 starts; `n` = sentences on the page; `hash` = the page's words when it was recorded.
 - `GET /library/<id>/voices/<vid>/<lang>/<n>.<f>` → one take (`audio/mp4` or `audio/webm`), same rule.
 

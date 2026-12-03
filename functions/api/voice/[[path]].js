@@ -1,6 +1,7 @@
 // Tell the story (job 3): a reader's own voice for a Library book (server/voice.js has the store).
 //   PUT  /api/voice/<id>/<lang>/<n>   body = one take (≤ 3 MB, MP4/AAC or WebM by its first bytes); header x-voice-meta =
 //                                     URI-encoded JSON { dur, marks, n, hash }. Replaces this person's take for that page.
+//                                     A reader's voice that was on the book goes back to draft (only the author's add puts it on).
 //   POST /api/voice/<id> { action: 'send' }    → the author gets it (state 'sent'; an admin's own voice goes on at once)
 //   POST /api/voice/<id> { action: 'remove' }  → this person's voice on this book is deleted, every take
 // Anyone who may read the book may record it (design C2). Never for the sample book: it is not in the Library.
@@ -48,6 +49,9 @@ export async function onRequestPut({ request, env, params }) {
     const doc = await changeVoice(env, id, vid, doc => {
       const d = doc || { format: 'book-editor-voice', version: 1, vid, by: { email: me.email, name: me.name || '' }, state: 'draft', at, langs: {} };
       d.by = { email: me.email, name: me.name || '' };                     // the name the admin gave, as it is now
+      // C1, "author adds first": a reader's new take on a voice that is on the book takes the whole voice back to draft,
+      // so nobody else hears it until the author adds it again (Larry's condition on PR #20). An admin's own voice stays on.
+      if (d.state === 'on' && me.role !== 'admin') { d.state = 'draft'; delete d.sentAt; }
       const pages = ((d.langs[lang] ||= { pages: {} }).pages ||= {});
       old = pages[n]?.f !== f ? pages[n]?.f : null;
       pages[n] = { f, mime: f === 'm4a' ? 'audio/mp4' : 'audio/webm', ...meta, at };
@@ -75,6 +79,7 @@ export async function onRequestPost({ request, env, params }) {
     const admin = me.role === 'admin';
     const doc = await changeVoice(env, id, vid, doc => {
       if (!doc || !takeCount(doc)) throw new HttpError(400, 'nothing-recorded');
+      // 'on' stays on only when nothing changed since the author added it: any new take took it back to draft (PUT).
       return { ...doc, state: admin || doc.state === 'on' ? 'on' : 'sent', sentAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') };
     });
     if (!admin && env.NTFY_URL) {

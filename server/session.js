@@ -3,6 +3,8 @@
 // the same cookie. Nothing personal lives in this public repo; secrets come from the Pages project's settings:
 //   SESSION_SECRET  secret  random, 32+ characters, one per environment: signs the sign-in cookie
 //   PASS_PEPPER     secret  random, 32+ characters: mixed into every passcode hash (a copied bucket alone is not enough)
+//                           Never change it: every passcode stops working AND every recorded voice loses its owner
+//                           (voice id = HMAC(PASS_PEPPER, email), voiceIdOf below).
 // R2 (binding LIBRARY, private bucket):
 //   system/creds/<hash of email>.json   { email, sv, pass?: { it, salt, hash }, invite?: { hash, exp },
 //                                         passkeys?: [{ id, alg, jwk, count, at, used? }] }   (public keys only)
