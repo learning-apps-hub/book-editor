@@ -1,0 +1,212 @@
+{
+ "id": "own",
+ "name": "Create new layout",
+ "about": "Start your own book: your own pictures and words; move and resize every frame.",
+ "settings": {
+  "arrangement": "frames",
+  "formats": [
+   "pdf"
+  ],
+  "page": {
+   "w": 210,
+   "h": 210
+  },
+  "theme": {},
+  "body_pt": 16,
+  "title_pt": 28,
+  "frames": {
+   "version": 1,
+   "margin_mm": 10,
+   "bleed_mm": 3,
+   "limits": {
+    "photo": 4,
+    "text": 2,
+    "min_mm": 20,
+    "grid_mm": 5,
+    "page_mm": [
+     100,
+     320
+    ]
+   },
+   "sizes": [
+    {
+     "id": "square",
+     "name": "Square",
+     "w": 210,
+     "h": 210
+    },
+    {
+     "id": "a5p",
+     "name": "A5 portrait",
+     "w": 148,
+     "h": 210
+    },
+    {
+     "id": "a5l",
+     "name": "A5 landscape",
+     "w": 210,
+     "h": 148
+    },
+    {
+     "id": "a4l",
+     "name": "A4 landscape",
+     "w": 297,
+     "h": 210
+    }
+   ],
+   "designs": [
+    {
+     "id": "cover",
+     "name": "Front cover",
+     "role": "cover",
+     "frames": [
+      {
+       "kind": "photo",
+       "x": 0,
+       "y": 0,
+       "w": 1,
+       "h": 1
+      },
+      {
+       "kind": "text",
+       "x": 0.1,
+       "y": 0.08,
+       "w": 0.8,
+       "h": 0.22,
+       "style": "title",
+       "align": "center"
+      }
+     ]
+    },
+    {
+     "id": "photo-full",
+     "name": "Picture, words on it",
+     "role": "inside",
+     "frames": [
+      {
+       "kind": "photo",
+       "x": 0,
+       "y": 0,
+       "w": 1,
+       "h": 1
+      },
+      {
+       "kind": "text",
+       "x": 0.08,
+       "y": 0.72,
+       "w": 0.84,
+       "h": 0.2
+      }
+     ]
+    },
+    {
+     "id": "photo-text",
+     "name": "Picture, words under it",
+     "role": "inside",
+     "frames": [
+      {
+       "kind": "photo",
+       "x": 0.05,
+       "y": 0.05,
+       "w": 0.9,
+       "h": 0.58
+      },
+      {
+       "kind": "text",
+       "x": 0.08,
+       "y": 0.67,
+       "w": 0.84,
+       "h": 0.26
+      }
+     ]
+    },
+    {
+     "id": "two-photos",
+     "name": "Two pictures",
+     "role": "inside",
+     "frames": [
+      {
+       "kind": "photo",
+       "x": 0.05,
+       "y": 0.05,
+       "w": 0.44,
+       "h": 0.55
+      },
+      {
+       "kind": "photo",
+       "x": 0.51,
+       "y": 0.05,
+       "w": 0.44,
+       "h": 0.55
+      },
+      {
+       "kind": "text",
+       "x": 0.08,
+       "y": 0.65,
+       "w": 0.84,
+       "h": 0.28
+      }
+     ]
+    },
+    {
+     "id": "text",
+     "name": "Words only",
+     "role": "inside",
+     "frames": [
+      {
+       "kind": "text",
+       "x": 0.1,
+       "y": 0.12,
+       "w": 0.8,
+       "h": 0.76
+      }
+     ]
+    },
+    {
+     "id": "back",
+     "name": "Back cover",
+     "role": "back",
+     "frames": [
+      {
+       "kind": "photo",
+       "x": 0.25,
+       "y": 0.2,
+       "w": 0.5,
+       "h": 0.4
+      },
+      {
+       "kind": "text",
+       "x": 0.15,
+       "y": 0.68,
+       "w": 0.7,
+       "h": 0.15,
+       "align": "center"
+      }
+     ]
+    },
+    {
+     "id": "back-full",
+     "name": "Back cover, one picture",
+     "role": "back",
+     "frames": [
+      {
+       "kind": "photo",
+       "x": 0,
+       "y": 0,
+       "w": 1,
+       "h": 1
+      }
+     ]
+    }
+   ],
+   "first": {
+    "cover": "cover",
+    "inside": [
+     "photo-text"
+    ],
+    "back": "back-full",
+    "back_empty": "back"
+   }
+  }
+ }
+}
