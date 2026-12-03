@@ -1,8 +1,9 @@
 {
   "format": "book-editor-themes",
   "formatVersion": 1,
-  "about": "Holiday scenes on the Read home. The first theme whose from–to dates (MM-DD, may run over New Year) cover today is on; none = the plain Read home. A new holiday = a folder in themes/ (room-wide.webp, room-tall.webp, train.webp, slots.json, theme.css) + a line here.",
+  "about": "Holiday scenes on the Read home. The first theme whose from–to dates (MM-DD, may run over New Year) cover today is on; none = the plain Read home. A new holiday = a folder in themes/ (room-wide.webp, room-tall.webp, train.webp, slots.json, theme.css) + a line here. The Christmas room is the lifelike one (xmas-real); the cartoon room (xmas) stays as the fallback: swap the two lines to use it.",
   "themes": [
+    { "id": "xmas-real", "from": "12-01", "to": "01-06" },
     { "id": "xmas", "from": "12-01", "to": "01-06" }
   ]
 }
