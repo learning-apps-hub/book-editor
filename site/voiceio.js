@@ -1,10 +1,11 @@
 // Tell the story: the microphone, the reader's own takes on this device, and the one player (voice.js has the pure parts).
-//   takes  IndexedDB store "voice" (shelf.js, database version 2): key [bookId, lang, page] → { blob, mime, dur, marks, n, hash, at, up }
+//   takes  IndexedDB store "voice" (shelf.js, database version 2): key [bookId, lang, page] → { buf, mime, dur, marks, n, hash, at, up }
+//          (plain bytes: Safari has lost Blobs inside IndexedDB; a take kept before v0.15.0 has { blob }, still read)
 //   rec    one MediaRecorder take at a time, mono, 48 kbps, MP4/AAC where the browser can make it (plays on every iPhone/iPad)
 //   player one <audio> element outside #app, so a re-render never stops it; a tap starts it once and iOS then lets it
 //          play every next page by itself. Each take plays from a blob URL (no byte-range requests needed).
 
-import { db } from './shelf.js';
+import { db, askToKeep } from './shelf.js';
 import { pickMime, MAX_SECONDS } from './voice.js';
 
 const asPromise = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -16,10 +17,24 @@ export async function takes(id) {
   const [keys, vals] = await Promise.all([asPromise(s.getAllKeys(bookRange(id))), asPromise(s.getAll(bookRange(id)))]);
   return Object.fromEntries(keys.map((k, i) => [`${k[1]}/${k[2]}`, vals[i]]));
 }
+/** Keep one take. Resolves only once the device has committed it (the transaction completed); rejects otherwise
+ *  (name 'Blocked' when another tab holds the older store). A take with a Blob is stored as plain bytes. */
 export async function saveTake(id, lang, page, take) {
+  if (take.blob && !take.buf) { take.buf = await take.blob.arrayBuffer(); delete take.blob; }   // before the transaction: it must not wait
   const d = await db();
-  await asPromise(d.transaction('voice', 'readwrite').objectStore('voice').put(take, [id, lang, page]));
+  let tx;
+  try { tx = d.transaction('voice', 'readwrite', { durability: 'strict' }); } catch { tx = d.transaction('voice', 'readwrite'); }
+  const done = new Promise((res, rej) => {
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+    tx.onabort = () => rej(tx.error || Object.assign(new Error('aborted'), { name: 'AbortError' }));
+  });
+  tx.objectStore('voice').put(take, [id, lang, page]);
+  await done;
+  askToKeep();   // the first kept take: ask the browser not to clear this storage
 }
+/** The sound of a take on this device: bytes (from v0.15.0) or a Blob (kept before). */
+export const takeBlob = take => take.blob || new Blob([take.buf], { type: take.mime || 'audio/mp4' });
 export async function dropTake(id, lang, page) {
   const d = await db();
   await asPromise(d.transaction('voice', 'readwrite').objectStore('voice').delete([id, lang, page]));

@@ -50,6 +50,7 @@ const S = {
   // Tell the story: record mode on, the language recorded per book, this device's takes per book, the take being recorded,
   // what Listen is playing, the lit sentence, a line for the reader (i18n key)
   vc: { on: false, lang: {}, takes: {}, run: null, play: null, lit: null, err: '', busy: false, tok: 0,
+    pend: {}, tkFail: {},   // B8: takes not yet confirmed kept { id: { 'l/at': { take, state: 'saving' | 'unkept', why } } }; books whose takes did not load
     voices: {}, pick: {}, blobs: {}, who: false, send: null, ask: false },   // PR 2b: this book's voices on the server, Send / Remove
   theme: null, toyBusy: null,                                  // { id, base, slots } while a holiday scene is on (loadTheme); toyBusy: book id
   route: { view: 'library' },
@@ -355,11 +356,13 @@ function readScreen() {
   let voice = null;
   if (rl) {
     const { done, missing } = Voice.recordedCount(takes, story, rl), take = takes[takeKey(rl, at)];
-    const run = VC.run?.id === id && VC.run.at === at ? VC.run : null;
-    const state = at === 0 ? 'cover' : run ? 'running' : take ? 'saved' : !page.sent?.[rl]?.length ? 'empty' : 'idle';
-    voice = { mode: 'record', state, done, last: !!run && run.i >= run.n - 1, time: run ? Voice.clock(run.r.elapsed()) : '',
-      note: VC.err || (state === 'saved' && Voice.takeFit(take, story[at - 1], rl) !== 'ok' ? 'rdVcChanged' : ''),
-      end: { n: done.length, m: done.length + missing.length, lang: langName(rl, book.languageNames), missing, list: listText(missing), send: sendState(id) } };
+    const run = VC.run?.id === id && VC.run.at === at ? VC.run : null, pk = VC.pend[id]?.[takeKey(rl, at)], unkept = unkeptPages(id, rl);
+    const state = at === 0 ? 'cover' : run ? 'running' : pk ? pk.state : take ? 'saved' : !page.sent?.[rl]?.length ? 'empty' : 'idle';
+    voice = { mode: 'record', state, done, unkept, last: !!run && run.i >= run.n - 1, time: run ? Voice.clock(run.r.elapsed()) : '',
+      note: VC.err || (state === 'unkept' ? (pk.why === 'blocked' ? 'rdVcBlocked' : 'rdVcUnkept') : '')
+        || (state === 'saved' && Voice.takeFit(take, story[at - 1], rl) !== 'ok' ? 'rdVcChanged' : ''),
+      end: { n: done.length, m: done.length + missing.length, lang: langName(rl, book.languageNames), missing, list: listText(missing),
+        unkept, ulist: listText(unkept), send: sendState(id) } };
   } else if (listen) {
     const list = voiceList(id), cur = pickedVoice(id);
     voice = { mode: 'listen', playing: VC.play?.id === id && !VC.play.paused, offer: true,
@@ -393,11 +396,32 @@ function listText(nums) {
   if (nums.length > 8) a.push('…');
   try { return new Intl.ListFormat(S.ui, { type: 'conjunction' }).format(a); } catch { return a.join(', '); }
 }
-async function loadTakes(id) {
-  if (VC.takes[id]) return;
-  VC.takes[id] = {};
-  try { VC.takes[id] = await VoiceIO.takes(id); } catch { return; }   // no IndexedDB (a private window): nothing recorded here
+async function loadTakes(id, again = false) {
+  if (VC.takes[id] && !again) return;
+  VC.takes[id] ||= {};
+  // No IndexedDB (a private window) or the store blocked by another tab: nothing shown as recorded; the next page turn tries again
+  try { VC.takes[id] = { ...await VoiceIO.takes(id), ...VC.takes[id] }; delete VC.tkFail[id]; } catch { VC.tkFail[id] = true; return; }
   if (S.route.view === 'read' && S.route.id === id) render();
+}
+/** Pages of one language whose take is not confirmed kept on this device (B8 …8114): they say so and offer Try again. */
+const unkeptPages = (id, l) => Object.entries(VC.pend[id] || {}).filter(([k, p]) => p.state === 'unkept' && langOfKey(k) === l)
+  .map(([k]) => +k.slice(l.length + 1)).sort((a, b) => a - b);
+/** Keep a take on this device. The page counts as recorded only once the store confirmed it; until then it shows Keeping…,
+ *  and when that fails it stays "not kept" (never a red dot) with Try again. */
+async function keepTake(id, l, at, take) {
+  const k = takeKey(l, at), P = (VC.pend[id] ||= {});
+  P[k] = { take, state: 'saving', why: '' };
+  render();
+  try { await VoiceIO.saveTake(id, l, at, take); }
+  catch (e) {
+    if (P[k]?.take === take) { P[k] = { take, state: 'unkept', why: e?.name === 'Blocked' ? 'blocked' : '' }; render(); }
+    return;
+  }
+  if (P[k]?.take !== take) return;                                                     // recorded again meanwhile: that one counts
+  delete P[k];
+  (VC.takes[id] ||= {})[k] = take;
+  if (VC.tkFail[id]) await loadTakes(id, true);                                        // the store works again: show what it held
+  render();
 }
 function voiceRoute(prev, r) {
   if (S.ab && !(r.view === 'read' && r.id === S.ab.id)) S.ab = null;                       // Apple Books sheet: only over its book
@@ -407,7 +431,7 @@ function voiceRoute(prev, r) {
     if (VC.play.paused || VC.play.once) stopListen(); else listenPage(r.at, 0);           // turned by hand or by itself: read on
   }
   if (!(r.view === 'read' && r.id === prev.id)) VC.who = false;
-  if (r.view === 'read' && r.id) { loadTakes(r.id); loadVoices(r.id); }
+  if (r.view === 'read' && r.id) { loadTakes(r.id, !!VC.tkFail[r.id]); loadVoices(r.id); }
 }
 // The lit sentence: classes only, no re-render (the page keeps its scroll); kept in view, smoothly unless motion is reduced.
 function paintLit() {
@@ -426,7 +450,7 @@ function paintLit() {
 let raf = 0;
 function listenStart(id, at, langs, li = 0, from = null, once = false, own = false) {
   VoiceIO.unlock();                                                                    // inside the tap: iOS lets this element play on
-  VC.play = { id, at, langs, li, once, paused: false, takes: own ? VC.takes[id] || {} : heardTakes(id) };
+  VC.play = { id, at, langs, li, once, paused: false, takes: own ? { ...VC.takes[id], ...pendTakes(id) } : heardTakes(id) };
   if (at === 0) return go(`read/${encodeURIComponent(id)}/1`, true);                   // ▶ on the cover: page 1 and read
   return listenPage(at, li, from);
 }
@@ -500,6 +524,7 @@ function listenFrom(l, i) {                                     // a tap on a se
   listenStart(id, at, langs, langs.indexOf(l), i);
 }
 // ---- Record ----
+const pendTakes = id => Object.fromEntries(Object.entries(VC.pend[id] || {}).filter(([, p]) => p.take).map(([k, p]) => [k, p.take]));
 function recOn() { stopListen(); VC.on = true; VC.err = VoiceIO.support(); }
 function recOff() { dropRun(); VC.on = false; VC.err = ''; VoiceIO.closeMic(); }
 function dropRun() {
@@ -512,6 +537,7 @@ async function recStart() {
   if (VC.busy || VC.run) return;
   const id = S.route.id, B = S.books[id], at = readAt();
   if (!B?.story || at < 1 || at > B.story.length) return;
+  if (VC.pend[id]?.[takeKey(recLangOf(id), at)]?.state === 'saving') return;
   const why = VoiceIO.support();
   if (why) { VC.err = why; return render(); }
   stopListen();
@@ -544,16 +570,15 @@ async function recDone(limit = false) {
   const R = VC.run;
   if (!R) return;
   VC.run = null; VC.lit = null; clearInterval(VC.clock);
+  const P = (VC.pend[R.id] ||= {}), k = takeKey(R.l, R.at), was = P[k], mark = { take: null, state: 'saving', why: '' };
+  P[k] = mark; render();                                                               // Keeping… from the tap on
   const out = await R.r.stop();
   VoiceIO.keepAwake(false);
-  if (out) {
-    const take = { blob: out.blob, mime: out.mime, dur: Math.round(out.dur * 100) / 100, marks: R.marks, n: R.n,
-      hash: Voice.textHash(S.books[R.id].story[R.at - 1], R.l), at: new Date().toISOString(), up: false };
-    (VC.takes[R.id] ||= {})[takeKey(R.l, R.at)] = take;
-    try { await VoiceIO.saveTake(R.id, R.l, R.at, take); } catch { toast(T('rdVcSaveFail')); }
-    if (limit) toast(T('rdVcFull'));
-  }
-  render();
+  if (!out) { if (P[k] === mark) { if (was) P[k] = was; else delete P[k]; } return render(); }
+  const take = { buf: await out.blob.arrayBuffer(), mime: out.mime, dur: Math.round(out.dur * 100) / 100, marks: R.marks, n: R.n,
+    hash: Voice.textHash(S.books[R.id].story[R.at - 1], R.l), at: new Date().toISOString(), up: false };
+  if (limit) toast(T('rdVcFull'));
+  await keepTake(R.id, R.l, R.at, take);
 }
 
 // ---- Voices on the server (PR 2b): a Library book's voices.json; the voice Listen plays; Send / Remove my voice ----
@@ -596,7 +621,7 @@ function heardTakes(id) {
   return v.vid === ME_V ? { ...remoteTakes(id, myServer(id)), ...(VC.takes[id] || {}) } : remoteTakes(id, v);
 }
 function blobOf(take) {
-  if (take.blob) return Promise.resolve(take.blob);
+  if (take.blob || take.buf) return Promise.resolve(VoiceIO.takeBlob(take));
   return VC.blobs[take.src] ||= fetch(take.src, { credentials: 'same-origin' })
     .then(r => { if (!r.ok) throw new Error('voice-' + r.status); return r.blob(); })
     .catch(e => { delete VC.blobs[take.src]; throw e; });
@@ -622,7 +647,7 @@ async function sendVoice(id) {
       const l = langOfKey(k), n = +k.slice(l.length + 1);
       const meta = { dur: t.dur, marks: t.marks.map(x => Math.min(x, t.dur)), n: t.n, hash: t.hash };
       const r = await fetch(`api/voice/${encodeURIComponent(id)}/${encodeURIComponent(l)}/${n}`, { method: 'PUT', credentials: 'same-origin', cache: 'no-store',
-        headers: { 'content-type': t.mime || 'application/octet-stream', 'x-voice-meta': encodeURIComponent(JSON.stringify(meta)) }, body: t.blob });
+        headers: { 'content-type': t.mime || 'application/octet-stream', 'x-voice-meta': encodeURIComponent(JSON.stringify(meta)) }, body: VoiceIO.takeBlob(t) });
       if (!r.ok) { const d = await r.json().catch(() => ({})); throw fail(d.error || 'upload'); }
       t.up = true;
       try { await VoiceIO.saveTake(id, l, n, t); } catch { /* sent; only the mark on this device is lost */ }
@@ -1895,6 +1920,10 @@ document.addEventListener('click', e => {
   if (a === 'vc-next') return recNext();
   if (a === 'vc-done') return recDone();
   if (a === 'vc-cancel') { dropRun(); return render(); }
+  if (a === 'vc-keep') {                                       // Try again: keep the take from memory
+    const id = S.route.id, l = recLangOf(id), p = VC.pend[id]?.[takeKey(l, readAt())];
+    return p?.state === 'unkept' ? keepTake(id, l, readAt(), p.take) : undefined;
+  }
   if (a === 'vc-play') return listenTap();
   if (a === 'vc-hear') { stopListen(); return listenStart(S.route.id, readAt(), [recLangOf(S.route.id)], 0, null, true, true); }
   if (a === 'vc-rec-start') {                                  // The End: "Record my voice", from the first page without one
@@ -2162,6 +2191,7 @@ document.addEventListener('keydown', e => {
   if (S.route.view !== 'read' || S.langSheet || e.target.matches('input,textarea,select')) return;
   const story = S.books[S.route.id]?.story;
   if (!story) return;
+  if (VC.run) return;                                        // during a take the arrows do not turn the page
   const at = Math.min(S.route.at, story.length + 1), base = `${S.route.view}/${encodeURIComponent(S.route.id)}/`;
   if (e.key === 'ArrowRight' && at <= story.length) go(base + (at + 1), true);
   else if (e.key === 'ArrowLeft' && at > 0) go(base + (at - 1), true);
@@ -2211,7 +2241,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 let touchX = null, touchY = null;
 document.addEventListener('touchstart', e => { if (S.route.view === 'read') [touchX, touchY] = [e.touches[0].clientX, e.touches[0].clientY]; }, { passive: true });
 document.addEventListener('touchend', e => {
-  if (touchX === null || S.route.view !== 'read') return;
+  if (touchX === null || S.route.view !== 'read' || VC.run) return;           // during a take a swipe does not turn the page
   const dx = e.changedTouches[0].clientX - touchX, dy = e.changedTouches[0].clientY - touchY; touchX = null;
   if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx)) return;
   document.querySelectorAll('.rd-turn')[dx < 0 ? 1 : 0]?.click();
