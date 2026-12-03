@@ -11,8 +11,9 @@ import * as Sync from './ownsync.js';
 export const MAX = 100, NAME_MAX = 40, ID_RE = /^my-[a-z0-9]{6}$/;
 const KEY = 'layouts', URL_ = 'api/own/layouts', WAIT_MS = 800;
 export const ML = { all: [], loaded: false, loading: null, timer: null, full: false, state: '' };
-let onChange = () => {};
-export function init(changed) { onChange = changed || onChange; }
+let onChange = () => {}, onFull = () => {};
+/** changed: the list changed; full: her account refused this device's list (over MAX together), said once per page. */
+export function init(changed, full) { onChange = changed || onChange; onFull = full || onFull; }
 
 const me = () => Sync.isIn() ? Sync.SY.who.email : '';
 const mineHere = x => !me() || !x.acct || x.acct === me();
@@ -74,7 +75,7 @@ export async function sync() {
     await store();
     return JSON.stringify(ML.all) !== before;
   } catch (e) {
-    if (e.code === 'too-many-layouts') ML.full = true;
+    if (e.code === 'too-many-layouts') { const was = ML.full; ML.full = true; if (!was) onFull(); }
     if (e.code !== 'signed-out') console.warn('layouts sync', e);
     ML.state = 'device';
     return false;
