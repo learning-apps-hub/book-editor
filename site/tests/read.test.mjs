@@ -77,7 +77,7 @@ const scT = R.sceneHtml({ T: T2, esc, id: 'xmas', base: 'b/', slots: { wide: { t
 eq((scT.match(/sc-toy/g) || []).length, 2, 'toys: floor spots then mantel; more toys than spots → the rest wait');
 eq(/class="sc-p sc-toy" style="--x:20%;[^"]*--tx:39%;[^"]*" data-act="rd-open" data-k="n" data-at="2" aria-label="Nut"><img src="library\/n\/toy.png\?1"/.test(scT), true, 'first toy on the floor, opens its book');
 eq(/class="sc-p sc-toy sc-ow" style="--x:31%;[^"]*" data-act="rd-open" data-k="m"/.test(scT), true, 'second on the mantel (wide only here)');
-eq(R.homeHtml({ T, esc, books: [], scene: '<section class="sc"></section>', keep: null, uiName: 'English' }).indexOf('class="sc"') > 0, true, 'home carries the scene');
+eq(R.homeHtml({ T, esc, books: [], scene: '<section class="sc-scene"></section>', keep: null, uiName: 'English' }).indexOf('class="sc-scene"') > 0, true, 'home carries the scene');
 // B8 record mode: chips with count + ring, the titles switch, underlined recorded words, a skipped title, the pill, Pause,
 // the long-book line, Apple Books on the record End page
 {
