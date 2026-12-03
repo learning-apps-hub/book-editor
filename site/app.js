@@ -16,6 +16,7 @@ import * as VoiceIO from './voiceio.js';
 import * as Epub from './epub.js';
 import * as Make from './make.js';
 import * as TB from './template-book.js';
+import * as LS from './layout-settings.js';
 import { flatMp4 } from './mp4flat.js';
 import { zipStore } from './zip.js';
 import { canPasskey, savePasskey, cancelled } from './signin/passkey.js';
@@ -1076,7 +1077,7 @@ function settingsView() {
   return `<div class="home">${head}${acct}${a.role === 'admin' ? inboxCard() + booksCard() + templatesCard() + peopleCard(a) : ''}</div>`;
 }
 // ---- Admin: which of eBooks' templates Book Editor offers in Export to (B10 …8176; server/settings.js). None ticked = all. ----
-const loadTplKit = () => { if (!TB.kit()) TB.loadKit().then(render, e => console.warn('templates kit', e)); };
+const loadTplKit = () => { if (!TB.kit() || !LS.options()) Promise.all([TB.loadKit(), LS.loadOptions()]).then(render, e => console.warn('templates kit', e)); };
 const tplTicks = () => S.tplDraft || S.acct?.templates || [];
 function templatesCard() {
   const all = TB.kit()?.templates, ticks = tplTicks(), on = (all || []).filter(x => ticks.includes(x.id)).length;
@@ -1430,11 +1431,11 @@ function layoutData(rec) {
 const TPL = { key: '', data: null, error: null, busy: null };
 function templateData(rec, target, settings, story, languageMeta) {
   const urls = S.mine?.urls || {};
-  const key = JSON.stringify([rec.id, target, settings.languages, story, Object.keys(urls).length]);
+  const key = JSON.stringify([rec.id, target, settings.languages, settings.look || null, story, Object.keys(urls).length]);
   if (TPL.key === key && TPL.data) return TPL.data;
   if (TPL.key !== key) {
     Object.assign(TPL, { key, data: null, error: null });
-    TPL.busy = TB.buildTemplate({ book: rec.book, story, languages: settings.languages, templateId: TB.idOf(target), urls, languageMeta, bookKey: rec.id })
+    TPL.busy = TB.buildTemplate({ book: rec.book, story, languages: settings.languages, look: settings.look || null, templateId: TB.idOf(target), urls, languageMeta, bookKey: rec.id })
       .then(d => { if (TPL.key === key) { TPL.data = d; render(); } return d; },
         e => { console.warn('template layout failed', e); if (TPL.key === key) { TPL.error = e; render(); } throw e; });
     TPL.busy.catch(() => {});
@@ -1447,7 +1448,8 @@ function layoutChoice(rec) {
   const saved = savedTarget(rec);
   const target = OLD_TARGETS[rec.layout?.print] || rec.layout?.print || (saved && saved !== 'changes' ? saved : null);
   const id = TB.idOf(target);
-  return id ? { target: 'template', template: id, settings: layoutSettings(rec, target) } : undefined;
+  const st = id ? layoutSettings(rec, target) : null;
+  return id ? { target: 'template', template: id, settings: { languages: st.languages, ...(st.look || {}) } } : undefined;
 }
 const pdfName = (rec, target) => fileName(rec).replace(/\.changes\.json$/, '') + ` - ${targetName(target).replace(/[\\/:*?"<>|]+/g, ' ').trim()}.pdf`;
 async function exportPdf(rec) {
@@ -1506,8 +1508,22 @@ async function libPdf(id) {
 }
 const layRow = (label, control) => `<div class="sl">${esc(label)}</div><div class="sc">${control}</div>`;
 
+// Layout settings for an eBooks template: eBooks' panel (layout-settings.js); her changes stay with this book.
+const LSUI = { dd: '', fcOwn: '' };
+function setLook(rec, patch) {
+  const target = layoutTarget(rec), st = layoutSettings(rec, target);
+  st.look = LS.withPatch(st.look, patch);
+  setLayout(rec, target, st); render();
+}
 function layoutSettingsPanel(rec, target, st) {
   if (target === 'changes') return '';
+  const id = TB.idOf(target), tpl = id && TB.template(id);
+  if (tpl && LS.options()) {
+    const base = TB.kit().base;
+    return LS.panel({ tplId: id, tpl, look: st.look || {}, on: st.languages, ui: { dd: LSUI.dd, fcOwn: LSUI.fcOwn === target },
+      langs: rec.book.languages.map(code => ({ code, label: langName(code, rec.book.languageNames) })),
+      has: LS.hasPictures(Object.keys(TB.artPaths(rec.book, rec.story))), base: base.colours || {}, bodyPt: base.sizes_pt?.body, T });
+  }
   const langs = st.languages;               // a template sets the look; the reader picks the languages
   return `<div class="setpanel"><div class="seth">${esc(T('layoutSettings'))}</div><div class="setgrid">${layRow(T('languages'), `<span class="lchips">${rec.book.languages.map(l => { const on = langs.includes(l);
     return `<button class="tchip" aria-pressed="${on}" data-act="lay-lang" data-code="${esc(l)}">${on ? '✓ ' : ''}${esc(langName(l, rec.book.languageNames))}</button>`; }).join('')}</span>`)}</div></div>`;
@@ -1700,7 +1716,7 @@ function measureLayoutPreview(key) {
 function mountLayoutPreview() {
   const slot = document.getElementById('pv-slot'), rec = S.mine?.rec;
   if (!slot || !rec || S.route.tab !== 'layout') return;
-  if (!TB.kit() && !PV.kitAsked) { PV.kitAsked = true; TB.loadKit().then(render, e => { PV.kitAsked = false; console.warn('templates kit', e); }); }
+  if ((!TB.kit() || !LS.options()) && !PV.kitAsked) { PV.kitAsked = true; Promise.all([TB.loadKit(), LS.loadOptions()]).then(render, e => { PV.kitAsked = false; console.warn('templates kit', e); }); }
   const data = layoutData(rec), target = layoutTarget(rec);
   const key = JSON.stringify([rec.id, target, layoutSettings(rec), rec.edits || [], data.pending ? 'wait' : data.error ? 'error' : TB.idOf(target) ? TPL.key : '']);
   if (!PV.host) {
@@ -2031,6 +2047,7 @@ document.addEventListener('click', e => {
     Object.assign(S, { rdMenu: null, rdSizeOpen: false });
     if (!b || b.disabled) return render();
   }
+  if (LSUI.dd && !e.target.closest('.dd')) { LSUI.dd = ''; if (!b || b.disabled) return render(); }
   if (!b && S.route.view === 'read' && !VC.on) { const s = e.target.closest('.rd-s'); if (s) return listenFrom(s.dataset.l, +s.dataset.i); }
   if (!b || b.disabled) return;
   // A tap inside a sheet's card (not on a button) must not close the sheet.
@@ -2193,6 +2210,14 @@ function layoutClick(a, k, button) {
   }
   if (a === 'pv-size') { S.pvSize = k === 'small' ? 'small' : 'large'; render(); return true; }
   if (galleryClick(rec, a, k)) return true;
+  if (a === 'ls-dd') { LSUI.dd = LSUI.dd === button.dataset.id ? '' : button.dataset.id; render(); return true; }
+  if (a === 'ls-own') { Object.assign(LSUI, { fcOwn: layoutTarget(rec), dd: '' }); render(); return true; }
+  if (a === 'ls-pick') {
+    const patch = JSON.parse(button.dataset.patch || '{}');
+    if (!button.dataset.multi) LSUI.dd = '';
+    if (patch.theme !== undefined && !button.closest('#ls-font-list')) LSUI.fcOwn = '';
+    setLook(rec, patch); return true;
+  }
   if (a === 'lay-lang') {
     const st = layoutSettings(rec), code = button.dataset.code, on = st.languages.includes(code);
     if (on && st.languages.length === 1) { toast(T('oneLanguage')); return true; }
@@ -2387,6 +2412,7 @@ window.addEventListener('hashchange', onRoute);
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.id === 'tpl-q') { GAL.q = el.value; return render(); }
+  if (el.dataset?.lsSize) { const out = el.parentElement.querySelector('output'); if (out) out.textContent = el.value + '%'; return; }
   if (el.id === 'rnote' && S.mine?.rec && !S.mine.rec.sent) { S.mine.rec.note = el.value; queueSave(); return liveCounts(S.mine.rec); }
   if (el.id === 'ced' && S.editC) { S.editC.draft = el.value; return; }
   if (el.id === 'nm' && S.idDraft) { S.idDraft.nick = el.value; return; }
@@ -2399,6 +2425,9 @@ document.addEventListener('change', e => {
   if (el.matches('[data-tpl-tick]')) return tplTick(el.value, el.checked);
   if (rec && S.route.tab === 'layout') {
     if (el.id === 'tpl-sort') { GAL.sort = el.value === 'az' ? 'az' : ''; render(); return; }
+    if (el.dataset.lsSet === 'body_pt') return setLook(rec, { body_pt: +el.value });
+    if (el.dataset.lsTheme) return setLook(rec, { theme: { [el.dataset.lsTheme]: el.value.replace('#', '').toUpperCase() } });
+    if (el.dataset.lsSize) return setLook(rec, { picture_size: Math.max(50, Math.min(100, +el.value)) / 100 });
   }
   if (el.id === 'bkfile') { const f = el.files?.[0]; el.value = ''; return uploadBook(f); }
   if (e.target.id === 'home-sort') { S.home.sort = e.target.value; store.set('be.home', JSON.stringify(S.home)); render(); return document.getElementById('home-sort')?.focus(); }
