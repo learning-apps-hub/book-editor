@@ -1,0 +1,627 @@
+{
+ "templates": [
+  {
+   "id": "book",
+   "name": "Book",
+   "settings": {
+    "formats": [
+     "pdf"
+    ]
+   }
+  },
+  {
+   "id": "tv",
+   "name": "TV (16:9)",
+   "settings": {
+    "page": {
+     "w": 297,
+     "h": 167.1
+    },
+    "arrangement": "one_page",
+    "picture_width": "fit",
+    "language_pages": "separate",
+    "pictures": {
+     "main": "main",
+     "small": "none",
+     "cover": "cover"
+    },
+    "formats": [
+     "pdf"
+    ]
+   }
+  },
+  {
+   "id": "a5",
+   "name": "A5 booklet",
+   "settings": {
+    "page": {
+     "w": 297,
+     "h": 210
+    },
+    "arrangement": "booklet",
+    "first_languages": 2,
+    "language_pages": "together",
+    "body_pt": 12,
+    "title_pt": 15,
+    "pictures": {
+     "main": "colouring",
+     "small": "none",
+     "cover": "cover"
+    },
+    "covers": {
+     "front": "colour",
+     "back": "colour"
+    },
+    "formats": [
+     "pdf"
+    ]
+   }
+  },
+  {
+   "id": "sr-christmas-classics-retold",
+   "name": "Cosy Christmas Classics",
+   "series": "christmas-classics-retold",
+   "settings": {
+    "page": {
+     "w": 297,
+     "h": 210
+    },
+    "arrangement": "booklet",
+    "picture_width": "fit",
+    "body_pt": 18,
+    "title_pt": 21,
+    "pictures": {
+     "main": "main",
+     "small": "none"
+    },
+    "covers": {
+     "front": "colour",
+     "back": "colour",
+     "name": true
+    },
+    "opening": [
+     "belongs"
+    ],
+    "closing": [
+     "end"
+    ],
+    "parts": {
+     "cover-title": {
+      "font": "nunito",
+      "size_pt": 30,
+      "colour": "1F4D3A",
+      "align": "center"
+     },
+     "name": {
+      "font": "nunito",
+      "size_pt": 16,
+      "colour": "8E2C3A",
+      "align": "center"
+     },
+     "title": {
+      "font": "nunito",
+      "size_pt": 21,
+      "colour": "000000",
+      "align": "left"
+     },
+     "body": {
+      "font": "nunito",
+      "size_pt": 18,
+      "colour": "000000",
+      "align": "left"
+     }
+    },
+    "theme": {
+     "title": "000000",
+     "body": "000000",
+     "accent": "8E2C3A",
+     "font": "nunito"
+    }
+   }
+  },
+  {
+   "id": "sr-curious-minds-adventure",
+   "name": "Curious Minds Adventure",
+   "series": "curious-minds",
+   "settings": {
+    "page": {
+     "w": 297,
+     "h": 210
+    },
+    "arrangement": "booklet",
+    "picture_width": "fit",
+    "body_pt": 14,
+    "title_pt": 20,
+    "pictures": {
+     "main": "main",
+     "small": "none"
+    },
+    "covers": {
+     "front": "colour",
+     "back": "colour",
+     "name": true
+    },
+    "opening": [
+     "belongs"
+    ],
+    "closing": [
+     "end"
+    ],
+    "parts": {
+     "cover-title": {
+      "font": "andika",
+      "size_pt": 26,
+      "colour": "1F4D3A",
+      "align": "center"
+     },
+     "name": {
+      "font": "andika",
+      "size_pt": 16,
+      "colour": "8E2C3A",
+      "align": "center"
+     },
+     "title": {
+      "font": "andika",
+      "size_pt": 20,
+      "colour": "000000",
+      "align": "left"
+     },
+     "body": {
+      "font": "andika",
+      "size_pt": 14,
+      "colour": "000000",
+      "align": "left"
+     },
+     "story": {
+      "font": "andika",
+      "size_pt": 14,
+      "colour": "000000",
+      "align": "left"
+     },
+     "challenge": {
+      "font": "andika",
+      "size_pt": 14,
+      "colour": "000000",
+      "align": "left"
+     },
+     "answer": {
+      "font": "andika",
+      "size_pt": 14,
+      "colour": "000000",
+      "align": "left"
+     },
+     "hint": {
+      "font": "andika",
+      "size_pt": 12,
+      "colour": "000000",
+      "align": "left"
+     }
+    },
+    "theme": {
+     "title": "1F4D3A",
+     "body": "000000",
+     "accent": "8E2C3A",
+     "font": "andika"
+    }
+   }
+  },
+  {
+   "id": "sr-curious-minds-mystery",
+   "name": "Midnight Mystery Dossier",
+   "series": "curious-minds",
+   "settings": {
+    "page": {
+     "w": 297,
+     "h": 210
+    },
+    "arrangement": "booklet",
+    "picture_width": "fit",
+    "body_pt": 12,
+    "title_pt": 18,
+    "pictures": {
+     "main": "main",
+     "small": "none"
+    },
+    "covers": {
+     "front": "colour",
+     "back": "colour",
+     "name": true
+    },
+    "opening": [],
+    "closing": [],
+    "parts": {
+     "cover-title": {
+      "font": "book",
+      "size_pt": 24,
+      "colour": "1F4D3A",
+      "align": "center"
+     },
+     "name": {
+      "font": "book",
+      "size_pt": 14,
+      "colour": "8E2C3A",
+      "align": "center"
+     },
+     "title": {
+      "font": "book",
+      "size_pt": 18,
+      "colour": "000000",
+      "align": "left"
+     },
+     "body": {
+      "font": "book",
+      "size_pt": 12,
+      "colour": "000000",
+      "align": "left"
+     },
+     "case-opening": {
+      "font": "book",
+      "size_pt": 12,
+      "colour": "000000",
+      "align": "left"
+     },
+     "evidence": {
+      "font": "book",
+      "size_pt": 12,
+      "colour": "000000",
+      "align": "left"
+     },
+     "challenge": {
+      "font": "book",
+      "size_pt": 12,
+      "colour": "000000",
+      "align": "left"
+     },
+     "hint-reference": {
+      "font": "book",
+      "size_pt": 11.5,
+      "colour": "000000",
+      "align": "left"
+     }
+    },
+    "theme": {
+     "title": "000000",
+     "body": "000000",
+     "accent": "8E2C3A",
+     "font": "book"
+    }
+   }
+  },
+  {
+   "id": "sr-fairy-tale-rewrites",
+   "name": "Fairy Tales — Picture and Story",
+   "series": "fairy-tale-rewrites",
+   "settings": {
+    "page": {
+     "w": 210,
+     "h": 297
+    },
+    "arrangement": "facing",
+    "picture_width": "fit",
+    "body_pt": 14,
+    "title_pt": 17,
+    "pictures": {
+     "main": "main",
+     "small": "none"
+    },
+    "covers": {
+     "front": "colour",
+     "back": "colour",
+     "name": true
+    },
+    "opening": [
+     "belongs"
+    ],
+    "closing": [
+     "end"
+    ],
+    "parts": {
+     "cover-title": {
+      "font": "book",
+      "size_pt": 36,
+      "colour": "1F4D3A",
+      "align": "center"
+     },
+     "name": {
+      "font": "book",
+      "size_pt": 16,
+      "colour": "8E2C3A",
+      "align": "center"
+     },
+     "title": {
+      "font": "book",
+      "size_pt": 17,
+      "colour": "000000",
+      "align": "center"
+     },
+     "body": {
+      "font": "book",
+      "size_pt": 14,
+      "colour": "000000",
+      "align": "left"
+     }
+    },
+    "theme": {
+     "title": "000000",
+     "body": "000000",
+     "accent": "8E2C3A",
+     "font": "book"
+    }
+   }
+  },
+  {
+   "id": "sr-little-wonders",
+   "name": "Little Wonders — First Star",
+   "series": "little-wonders",
+   "settings": {
+    "page": {
+     "w": 297,
+     "h": 210
+    },
+    "arrangement": "booklet",
+    "picture_width": "fit",
+    "body_pt": 24,
+    "title_pt": 27,
+    "pictures": {
+     "main": "main",
+     "small": "none"
+    },
+    "covers": {
+     "front": "colour",
+     "back": "colour",
+     "name": true
+    },
+    "opening": [
+     "belongs"
+    ],
+    "closing": [
+     "end"
+    ],
+    "parts": {
+     "cover-title": {
+      "font": "nunito",
+      "size_pt": 30,
+      "colour": "1F4D3A",
+      "align": "center"
+     },
+     "name": {
+      "font": "nunito",
+      "size_pt": 16,
+      "colour": "8E2C3A",
+      "align": "center"
+     },
+     "title": {
+      "font": "nunito",
+      "size_pt": 27,
+      "colour": "000000",
+      "align": "center"
+     },
+     "body": {
+      "font": "nunito",
+      "size_pt": 24,
+      "colour": "000000",
+      "align": "center"
+     },
+     "object-label": {
+      "font": "nunito",
+      "size_pt": 28,
+      "colour": "000000",
+      "align": "center"
+     },
+     "parent-line": {
+      "font": "nunito",
+      "size_pt": 24,
+      "colour": "000000",
+      "align": "center"
+     }
+    },
+    "theme": {
+     "title": "000000",
+     "body": "000000",
+     "accent": "8E2C3A",
+     "font": "nunito"
+    }
+   }
+  },
+  {
+   "id": "sr-once-upon-an-adventure",
+   "name": "Once Upon an Adventure",
+   "series": "once-upon-an-adventure",
+   "settings": {
+    "page": {
+     "w": 297,
+     "h": 210
+    },
+    "arrangement": "booklet",
+    "picture_width": "fit",
+    "body_pt": 18,
+    "title_pt": 20,
+    "pictures": {
+     "main": "main",
+     "small": "none"
+    },
+    "covers": {
+     "front": "colour",
+     "back": "colour",
+     "name": true
+    },
+    "opening": [
+     "belongs"
+    ],
+    "closing": [
+     "end"
+    ],
+    "parts": {
+     "cover-title": {
+      "font": "nunito",
+      "size_pt": 30,
+      "colour": "1F4D3A",
+      "align": "center"
+     },
+     "name": {
+      "font": "nunito",
+      "size_pt": 16,
+      "colour": "8E2C3A",
+      "align": "center"
+     },
+     "title": {
+      "font": "nunito",
+      "size_pt": 20,
+      "colour": "000000",
+      "align": "left"
+     },
+     "body": {
+      "font": "nunito",
+      "size_pt": 18,
+      "colour": "000000",
+      "align": "left"
+     }
+    },
+    "theme": {
+     "title": "1F4D3A",
+     "body": "000000",
+     "accent": "8E2C3A",
+     "font": "nunito"
+    }
+   }
+  },
+  {
+   "id": "sr-sing-colour-play",
+   "name": "Sing, Colour & Play",
+   "series": "sing-colour-play",
+   "settings": {
+    "page": {
+     "w": 297,
+     "h": 210
+    },
+    "arrangement": "booklet",
+    "picture_width": "fit",
+    "body_pt": 18,
+    "title_pt": 24,
+    "pictures": {
+     "main": "colouring",
+     "small": "none"
+    },
+    "covers": {
+     "front": "colour",
+     "back": "colour",
+     "name": true
+    },
+    "opening": [
+     "belongs"
+    ],
+    "closing": [
+     "end"
+    ],
+    "parts": {
+     "cover-title": {
+      "font": "nunito",
+      "size_pt": 28,
+      "colour": "1F4D3A",
+      "align": "center"
+     },
+     "name": {
+      "font": "nunito",
+      "size_pt": 16,
+      "colour": "8E2C3A",
+      "align": "center"
+     },
+     "title": {
+      "font": "nunito",
+      "size_pt": 24,
+      "colour": "000000",
+      "align": "left"
+     },
+     "body": {
+      "font": "nunito",
+      "size_pt": 18,
+      "colour": "000000",
+      "align": "left"
+     },
+     "lyrics": {
+      "font": "nunito",
+      "size_pt": 18,
+      "colour": "000000",
+      "align": "left"
+     },
+     "picture-words": {
+      "font": "nunito",
+      "size_pt": 18,
+      "colour": "000000",
+      "align": "left"
+     },
+     "action": {
+      "font": "nunito",
+      "size_pt": 18,
+      "colour": "000000",
+      "align": "left"
+     }
+    },
+    "theme": {
+     "title": "000000",
+     "body": "000000",
+     "accent": "8E2C3A",
+     "font": "nunito"
+    }
+   }
+  },
+  {
+   "id": "sr-tiny-tales",
+   "name": "Tiny Tales — Picture and Rhyme",
+   "series": "tiny-tales",
+   "settings": {
+    "page": {
+     "w": 210,
+     "h": 297
+    },
+    "arrangement": "picture_text",
+    "picture_width": "fit",
+    "body_pt": 24,
+    "title_pt": 27,
+    "pictures": {
+     "main": "main",
+     "small": "none"
+    },
+    "covers": {
+     "front": "colour",
+     "back": "colour",
+     "name": true
+    },
+    "opening": [],
+    "closing": [],
+    "parts": {
+     "cover-title": {
+      "font": "nunito",
+      "size_pt": 36,
+      "colour": "1F4D3A",
+      "align": "center"
+     },
+     "name": {
+      "font": "nunito",
+      "size_pt": 16,
+      "colour": "8E2C3A",
+      "align": "center"
+     },
+     "title": {
+      "font": "nunito",
+      "size_pt": 27,
+      "colour": "1F4D3A",
+      "align": "center"
+     },
+     "body": {
+      "font": "nunito",
+      "size_pt": 24,
+      "colour": "000000",
+      "align": "left"
+     }
+    },
+    "theme": {
+     "title": "1F4D3A",
+     "body": "000000",
+     "accent": "8E2C3A",
+     "font": "nunito"
+    }
+   }
+  }
+ ]
+}

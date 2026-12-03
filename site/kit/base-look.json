@@ -1,0 +1,73 @@
+{
+ "template": "cinderella-portrait",
+ "title": "Cinderella portrait (default)",
+ "page": {
+  "size": "A4",
+  "orientation": "portrait",
+  "width_mm": 210,
+  "height_mm": 297
+ },
+ "sizes_pt": {
+  "body": 14,
+  "title": 17,
+  "label": 12,
+  "page_number": 10.5
+ },
+ "line_height": {
+  "latin": 1.2,
+  "han": 1.42
+ },
+ "colours": {
+  "paper": "F9F4E9",
+  "label": "756756",
+  "title": "5B4435",
+  "body": "342D28",
+  "page_number": "342D28"
+ },
+ "layout": {
+  "name": "cinderella-portrait",
+  "left_page": {
+   "frame_mm": {
+    "x": 8.5,
+    "y": 8.5,
+    "w": 193,
+    "h": 272
+   },
+   "page_number_mm": {
+    "x": 17,
+    "y": 287
+   }
+  },
+  "right_page": {
+   "columns_x_mm": [
+    11,
+    73,
+    142.5
+   ],
+   "column_w_mm": [
+    56.5,
+    64,
+    56.5
+   ],
+   "heading_align": "center",
+   "label_top_mm": 10.6,
+   "title_top_mm": 18.6,
+   "text_top_mm": 38,
+   "text_bottom_mm": 281.5,
+   "plain_white": true,
+   "show_labels": false,
+   "vignette_mm": {
+    "column": "auto",
+    "max_h": 45,
+    "min_h": 30,
+    "gap": 3
+   },
+   "vignette_ink": true,
+   "page_number_mm": {
+    "x": 189,
+    "y": 287
+   }
+  },
+  "cover": {}
+ }
+}
