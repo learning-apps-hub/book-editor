@@ -1,10 +1,16 @@
 /* Self-hosted fonts (SIL OFL, licences beside them), the faces eBook Production uses: Nunito (menus), Literata (story).
    Book pages (Layout preview and PDF, pdf.js) use eBooks' book faces: BookLatin = Gelasio; BookHan/Kana/Hangul = Noto Serif SC/JP/KR.
    The Noto files are big and not in the public repo yet (step 4 serves them from R2): where a file is absent the screen
-   falls back to the system serif and PDF export of that script says the font is missing. */
+   falls back to the system serif and PDF export of that script says the font is missing.
+   Template part fonts (eBooks' templates, templates.js PART_FONT_FILES): PartNunito, PartAndika = eBooks' own fontsource
+   files unpacked to TrueType (tools/make_part_fonts.py), latin + latin-ext split by unicode-range as eBooks does. */
 @font-face { font-family: 'Nunito'; src: url('fonts/Nunito.woff2') format('woff2'); font-weight: 200 1000; font-display: swap; }
 @font-face { font-family: 'Literata'; src: url('fonts/Literata.woff2') format('woff2'); font-weight: 200 900; font-display: swap; }
 @font-face { font-family: 'BookLatin'; src: url('fonts/Gelasio-Regular.ttf') format('truetype'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'BookHan'; src: url('fonts/NotoSerifSC-Regular.ttf') format('truetype'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'BookKana'; src: url('fonts/NotoSerifJP-Regular.ttf') format('truetype'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'BookHangul'; src: url('fonts/NotoSerifKR-Regular.ttf') format('truetype'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'PartNunito'; src: url('fonts/nunito-latin-400-normal.ttf') format('truetype'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'PartNunito'; src: url('fonts/nunito-latin-ext-400-normal.ttf') format('truetype'); font-weight: 400; font-display: swap; unicode-range: U+0100-024F, U+1E00-1EFF; }
+@font-face { font-family: 'PartAndika'; src: url('fonts/andika-latin-400-normal.ttf') format('truetype'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'PartAndika'; src: url('fonts/andika-latin-ext-400-normal.ttf') format('truetype'); font-weight: 400; font-display: swap; unicode-range: U+0100-024F, U+1E00-1EFF; }

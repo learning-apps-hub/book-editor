@@ -14,6 +14,14 @@ export const FONT_FILES = {
   kana: { family: 'BookKana', file: 'NotoSerifJP-Regular.ttf' },
   hangul: { family: 'BookHangul', file: 'NotoSerifKR-Regular.ttf' },
 };
+// The template part fonts (fonts.css): a latin file and a latin-ext file each, split by unicode-range as eBooks does.
+// Embedded as '<family>' and '<family>-ext' when the book's stylesheet uses the family.
+export const PART_FONT_FILES = {
+  PartNunito: ['nunito-latin-400-normal.ttf', 'nunito-latin-ext-400-normal.ttf'],
+  PartAndika: ['andika-latin-400-normal.ttf', 'andika-latin-ext-400-normal.ttf'],
+};
+const isLatinExt = cp => (cp >= 0x100 && cp <= 0x24f) || (cp >= 0x1e00 && cp <= 0x1eff);
+const firstFamily = list => String(list).split(',')[0].trim().replace(/^['"]|['"]$/g, '');
 // Always kept in a subset: a font cut to nothing has no cmap and fontkit refuses it.
 const BASE = [...' 0123456789.,:;!?-()·'];
 const PX_PT = 0.75, MM_PT = 72 / 25.4;
@@ -116,7 +124,7 @@ function baselineFinder(root) {
 }
 
 // ---- 2. Read each page back as drawing steps: backgrounds, pictures, rules, words ----
-function readPage(pg, baseline, fontsUsed, latinHas) {
+function readPage(pg, baseline, fontsUsed, fontFor) {
   const P = pg.getBoundingClientRect(), ops = [];
   const box = r => ({ x: (r.left - P.left) * PX_PT, y: (r.top - P.top) * PX_PT, w: r.width * PX_PT, h: r.height * PX_PT });
   for (const el of [pg, ...pg.querySelectorAll('*')]) {
@@ -155,8 +163,7 @@ function readPage(pg, baseline, fontsUsed, latinHas) {
       if (!cr || !cr.width) continue;
       const mid = (cr.top + cr.bottom) / 2;                       // a glyph box may poke past a tight line height: test its middle
       if (clip && (mid > clip.bottom || mid < clip.top)) continue;  // clipped away on the page too
-      // A Latin page cannot draw a character Gelasio lacks; the Chinese font can, when the book has it.
-      const font = sc === 'latin' && !latinHas(cp) && fontsUsed.han ? 'han' : sc;
+      const font = fontFor(sc, cs.fontFamily, cp);
       const y = (cr.top - P.top + base.ascent + (cr.height - base.height) / 2) * PX_PT;
       ops.push({ t: 'text', text: ch, x: (cr.left - P.left) * PX_PT, y, size: sizePt, font, colour });
       (fontsUsed[font] ||= new Set()).add(cp);
@@ -253,7 +260,25 @@ export async function makePdf(data, { title = '', onStep: report = () => {} } = 
   // The screen must lay the words out with these very fonts before they are measured.
   await Promise.all([...scripts].map(sc => document.fonts.load(`16px ${FONT_FILES[sc].family}`, sc === 'latin' ? 'Hg' : sc === 'han' ? '狐' : sc === 'kana' ? 'の' : '이')));
   for (const sc of scripts) if (!document.fonts.check(`16px ${FONT_FILES[sc].family}`, sc === 'latin' ? 'Hg' : sc === 'han' ? '狐' : sc === 'kana' ? 'の' : '이')) throw new PdfError('fontMissing', sc);
-  const latinFull = fontkit.create(files.latin), latinHas = cp => latinFull.hasGlyphForCodePoint(cp);
+  // Template part fonts the stylesheet uses (PartNunito, PartAndika), both files each.
+  const css = String(data.css || ''), parts = Object.keys(PART_FONT_FILES).filter(f => css.includes(f));
+  await Promise.all(parts.flatMap(f => PART_FONT_FILES[f].map(async (file, i) => {
+    try { files[i ? f + '-ext' : f] = await bytes(new URL(file, FONTS)); }
+    catch { throw new PdfError('fontFail', f); }   // shipped with the site: not a language to leave out
+  })));
+  await Promise.all(parts.map(f => document.fonts.load(`16px ${f}`, 'Hg')));
+  for (const f of parts) if (!document.fonts.check(`16px ${f}`, 'Hg')) throw new PdfError('fontFail', f);
+  const has = {};
+  for (const [key, b] of Object.entries(files)) if (key === 'latin' || key.startsWith('Part')) { const f = fontkit.create(b); has[key] = cp => f.hasGlyphForCodePoint(cp); }
+  // The font the browser drew a character in: a part font's latin or latin-ext file (by unicode-range, as fonts.css),
+  // else Gelasio; a character Gelasio lacks falls to the Chinese font, when the book has it.
+  const fontFor = (sc, family, cp) => {
+    if (sc !== 'latin') return sc;
+    const f = firstFamily(family), key = isLatinExt(cp) ? f + '-ext' : f;
+    if (has[key]?.(cp)) return key;
+    return !has.latin(cp) && used.han ? 'han' : 'latin';
+  };
+  let used;
 
   onStep('measure');
   const { host, root, pages } = await mountPages(data);
@@ -261,8 +286,9 @@ export async function makePdf(data, { title = '', onStep: report = () => {} } = 
   let read;
   try {
     if (data.prepare) data.prepare(root);                            // e.g. Make a book: fit each text box's words (kit/frames_fit.js)
-    const baseline = baselineFinder(root), used = { latin: new Set(), ...(scripts.has('han') ? { han: new Set() } : {}) };
-    read = { ops: pages.map(pg => readPage(pg, baseline, used, latinHas)), used };
+    const baseline = baselineFinder(root);
+    used = { latin: new Set(), ...(scripts.has('han') ? { han: new Set() } : {}) };
+    read = { ops: pages.map(pg => readPage(pg, baseline, used, fontFor)), used };
   } finally { host.remove(); }
 
   onStep('fonts');
