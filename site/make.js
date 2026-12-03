@@ -17,7 +17,7 @@ export const state = MK;
 
 const KIT = new URL('./kit/', import.meta.url);
 const PAGE_MAX_PX = 620;   // a page on screen is at most this wide; wider screens show pages side by side
-const MK_CSS = `:host{display:block}.book{display:flex;flex-wrap:wrap;align-items:flex-start;gap:9mm 12mm;padding:6mm;zoom:var(--z,.3)}
+const MK_CSS = `:host{display:block}.book{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:center;gap:9mm 12mm;padding:6mm;zoom:var(--z,.3)}
 .pg.frames{box-shadow:0 1mm 5mm rgba(0,0,0,.22)}
 .fr.photo[data-low]::after{content:attr(data-low);position:absolute;left:1mm;bottom:1mm;font:700 calc(11px/var(--z,.3)) system-ui,sans-serif;
   color:#fff;background:#B03020;padding:0 1.5mm;border-radius:1mm;pointer-events:none}`;
