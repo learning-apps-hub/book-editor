@@ -243,3 +243,20 @@ button.chip.vchip { min-height: 2.75rem; padding: 0 .9rem; border: 1px solid var
 .absheet .abnote { line-height: 1.45; }
 .absheet .sheetacts { margin-top: 1rem; }
 .absheet .abhow { margin: .75rem 0 0; text-align: center; line-height: 1.45; }
+
+/* ---- Make a book (v0.16.0 B9, make.js): the workshop tile, the start sheet, the book's page ---- */
+.mk-tile { color: #8A5A2B; }
+.mk-empty { justify-content: center; flex-wrap: wrap; gap: 12px; }
+.mk-empty .mk-tile { min-height: 0; padding: 14px 18px; }
+.mk-start { width: min(560px, 100%); display: flex; flex-direction: column; gap: 14px; }
+.mk-f { display: flex; flex-direction: column; gap: 6px; }
+.mk-sizes .tchip small { color: inherit; opacity: .7; font-weight: 400; }
+.mk-wh { flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.mk-wh label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.mk-wh input { width: 7.5em; }
+.mk { display: flex; flex-direction: column; gap: 12px; }
+.mk-top { flex-wrap: wrap; gap: 10px; }
+.mk-h { margin: 0; font-size: 22px; min-width: 0; overflow-wrap: anywhere; }
+.mk-bar { flex-wrap: wrap; gap: 8px; position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 6px 0; }
+.mk-slot { min-width: 0; }
+.mkhost { display: block; width: 100%; background: #EFE9DE; border-radius: 12px; overflow-x: auto; }
