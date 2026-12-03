@@ -231,6 +231,20 @@ room and tapping it opens the book. It is kept at `books/<id>/toy.<ext>` in R2, 
 upload of the book keeps it; only people who may see the book get it. Optional; `formatVersion` stays 1. The book
 file (§1) and the changes file (§2) do not change.
 
+Since v0.13.0 a book may have **recorded voices** (Tell the story: a reader reads the book aloud, page by page). They are
+kept at `books/<id>/voices/<vid>/` in R2, outside the book's versions, so a new upload of the book keeps them; removing
+the book removes them. `<vid>` is a 16-hex id per person, never the email. Readers' apps read:
+
+- `GET /library/<id>/voices.json` → `{ "voices": [{ "vid", "name", "mine", "state"?, "at", "langs": { "<lang>": { "pages": { "<n>":
+  { "f": "m4a" | "webm", "dur", "marks", "n", "hash", "at" } } } } }] }`: the voices an admin added to the book (`state`
+  `on`), plus the reader's own in any state (`draft`, `sent`, `on`); admins get all. `marks[i]` = the second at which
+  sentence i+1 starts; `n` = sentences on the page; `hash` = the page's words when it was recorded.
+- `GET /library/<id>/voices/<vid>/<lang>/<n>.<f>` → one take (`audio/mp4` or `audio/webm`), same rule.
+
+Recording and sending: `PUT /api/voice/<id>/<lang>/<n>` (one take) and `POST /api/voice/<id>` (`send` / `remove`);
+the author's list: `/api/admin/voices` (`add` / `remove`). Optional; `formatVersion` stays 1. The book file (§1) and the
+changes file (§2) do not change, and eBook Production needs to do nothing.
+
 ## Versions
 
 A reader that meets a `formatVersion` it does not know stops and says so. Adding new

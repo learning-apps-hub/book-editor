@@ -35,6 +35,8 @@ function setting(env, name) {
   if (!v || String(v).length < 32) throw new HttpError(503, 'not-configured');
   return String(v);
 }
+/** A person's voice id (Tell the story): the same for one person everywhere, never their email. 16 hex characters. */
+export const voiceIdOf = async (env, email) => hex(await hmac(setting(env, 'PASS_PEPPER'), 'voice:' + email)).slice(0, 16);
 function bucket(env) { if (!env.LIBRARY) throw new HttpError(503, 'not-configured'); return env.LIBRARY; }
 const putJson = (env, key, data) => bucket(env).put(key, JSON.stringify(data), { httpMetadata: { contentType: 'application/json' } });
 async function getJson(env, key) { const o = await bucket(env).get(key); return o ? o.json() : null; }
