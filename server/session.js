@@ -3,6 +3,8 @@
 // the same cookie. Nothing personal lives in this public repo; secrets come from the Pages project's settings:
 //   SESSION_SECRET  secret  random, 32+ characters, one per environment: signs the sign-in cookie
 //   PASS_PEPPER     secret  random, 32+ characters: mixed into every passcode hash (a copied bucket alone is not enough)
+//                           Never change it: every passcode stops working AND every recorded voice loses its owner
+//                           (voice id = HMAC(PASS_PEPPER, email), voiceIdOf below).
 // R2 (binding LIBRARY, private bucket):
 //   system/creds/<hash of email>.json   { email, sv, pass?: { it, salt, hash }, invite?: { hash, exp },
 //                                         passkeys?: [{ id, alg, jwk, count, at, used? }] }   (public keys only)
@@ -35,6 +37,8 @@ function setting(env, name) {
   if (!v || String(v).length < 32) throw new HttpError(503, 'not-configured');
   return String(v);
 }
+/** A person's voice id (Tell the story): the same for one person everywhere, never their email. 16 hex characters. */
+export const voiceIdOf = async (env, email) => hex(await hmac(setting(env, 'PASS_PEPPER'), 'voice:' + email)).slice(0, 16);
 function bucket(env) { if (!env.LIBRARY) throw new HttpError(503, 'not-configured'); return env.LIBRARY; }
 const putJson = (env, key, data) => bucket(env).put(key, JSON.stringify(data), { httpMetadata: { contentType: 'application/json' } });
 async function getJson(env, key) { const o = await bucket(env).get(key); return o ? o.json() : null; }

@@ -93,7 +93,7 @@ async function commit(env, me, id, v) {
   };
   await writeIndex(env, old ? books.map(b => b.id === id ? entry : b) : [...books, entry], etag);
   // The new copy is live: drop the old one and any upload that was never finished.
-  const stale = (await listAll(env, `books/${id}/`)).map(o => o.key).filter(k => !k.startsWith(pre) && !TOY_RE.test(k.slice(`books/${id}/`.length)));
+  const stale = (await listAll(env, `books/${id}/`)).map(o => o.key).filter(k => !k.startsWith(pre) && !TOY_RE.test(k.slice(`books/${id}/`.length)) && !k.startsWith(`books/${id}/voices/`));   // toy + voices stay
   await deleteAll(env, stale);
   return entry;
 }
