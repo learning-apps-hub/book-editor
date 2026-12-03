@@ -1360,7 +1360,8 @@ const layoutTarget = rec => rec.layout?.target && knownTarget(rec.layout.target)
 const targetName = target => TB.idOf(target) ? (TB.template(TB.idOf(target))?.name || TB.idOf(target)) : T((Layout.TARGETS.find(([k]) => k === target) || [])[1] || target);
 function layoutSettings(rec, target = layoutTarget(rec)) {
   const baseTarget = target === 'changes' || TB.idOf(target) ? 'custom' : target;
-  return Layout.normaliseSettings(rec.book, baseTarget, rec.layout?.settings?.[target]);
+  const id = TB.idOf(target), saved = rec.layout?.settings?.[target];
+  return Layout.normaliseSettings(rec.book, baseTarget, saved || (id && TB.kit() ? { languages: TB.startLanguages(id, rec.book.languages) } : undefined));
 }
 function setLayout(rec, target, settings) {
   rec.layout = rec.layout || { target: 'a5', settings: {} };

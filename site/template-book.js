@@ -22,6 +22,15 @@ export const TARGET = /^tpl:([a-z0-9-]+)$/;
 export const targetOf = id => `tpl:${id}`;
 export const idOf = target => (String(target || '').match(TARGET) || [])[1] || null;
 
+// The languages a template starts with, as eBooks starts it (engine.py export settings): its own `languages` that the
+// book has, else the book's first `first_languages`, else all of them.
+export function startLanguages(id, codes) {
+  const st = template(id)?.settings || {};
+  const own = (st.languages || []).filter(c => codes.includes(c));
+  if (own.length) return own;
+  return st.first_languages > 0 ? codes.slice(0, st.first_languages) : [...codes];
+}
+
 const pad2 = n => String(n).padStart(2, '0');
 const MM = 25.4 / 96;
 const PLACEHOLDER = '#ECE0D6';                    // eBooks' plain paper-tone stand-in for a missing picture (236, 224, 214)
@@ -141,6 +150,7 @@ export async function buildTemplate({ book, story, languages, templateId, urls =
   const model = { spreads: story.map(s => ({ number: s.number, title: s.title || {}, text: s.text || {} })),
     title: Object.fromEntries(langs.map(l => [l.code, book.titles?.[l.code] || ''])), art };
   const s = Tpl.look(Tpl.seriesLook(base, langs), { settings: tpl.settings }, Tpl.artRatio(model));
+  s.covers.name = false;      // "Made especially for [Name]": Book Editor has no child's name to put there, so the line stays off
   const { pages: list, missing, misfit } = Tpl.pages(s, model);
   const css = siteCss(Tpl.css(s, () => ''));
 
