@@ -93,7 +93,7 @@ const pageName = (T, p) => T('page_' + p.id);
 
 /**
  * The panel's HTML.
- * o = { tplId, tpl (kit template), look (her changes), langs [{code, label}] (the book's), on [codes] (picked),
+ * o = { tplId, tpl (kit template), head (the name row: Save, Rename…, Delete), look (her changes), langs [{code, label}] (the book's), on [codes] (picked),
  *       has {main, colouring, small, cover, lineCover} (pictures this book has), base {title, body, label} (the kit's
  *       colours), ui {dd, fcOwn}, T (i18n) }
  */
@@ -164,7 +164,7 @@ export function panel(o) {
   c3.push(fontsColours(o, st));
 
   const cols = [['lsPages', c1], ['lsPicCovers', c2], ['lsWords', c3]].filter(([, c]) => c.length);
-  return `<div class="setpanel"><div class="sethead"><div class="seth">${esc(T('layoutSettings'))}</div></div>
+  return `<div class="setpanel"><div class="sethead"><div class="seth">${esc(T('layoutSettings'))}</div>${o.head || ''}</div>
     <div class="setcols">${cols.map(([h, c]) => `<div class="setcol"><div class="setcolh">${esc(T(h))}</div>${c.join('')}</div>`).join('')}</div></div>`;
 }
 

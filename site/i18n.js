@@ -1233,3 +1233,50 @@ const GAL_TRANSLATIONS = {
   ko: { tplLab: '템플릿', tplOpenG: '갤러리를 열어 바꾸기', tplCloseG: '갤러리 닫기', tplSelect: '선택', tplHint: '템플릿을 누르면 아래 미리보기에 보여요. 두 번 누르거나 선택을 누르면 그걸 써요.', tplFind: '템플릿 찾기', tplTools: '템플릿 정렬과 필터', tplShow: '보기', tplAll: '전체', tplBuilt: '기본', tplSeries: '시리즈', tplSort: '정렬', tplSortBuilt: '기본 먼저', tplSortAz: '이름순', tplNone: '맞는 템플릿이 없어요.', tplSend: '돌려보내기' },
 };
 for (const code of Object.keys(UI)) Object.assign(UI[code], TPL_EN, TPL_TRANSLATIONS[code] || {}, GAL_EN, GAL_TRANSLATIONS[code] || {});
+
+// Her own layouts (row …81ac slice 2): Name + Save, Rename…, Delete in the Layout settings panel; Yours in the Gallery.
+const ML_EN = {
+  lsNameL: "Layout's name (empty: its own name)", lsSave: 'Save', lsRename: 'Rename…', lsDelete: 'Delete', tplYours: 'Yours',
+  lsReplaceQ: 'There is already a layout called "{name}". Replace it with these settings?\n\nOK: replace it · Cancel: keep it and save this one as a new layout',
+  lsRenameQ: 'New name for this layout', lsDeleteQ: 'Delete the layout "{name}"? Books keep what they already have.',
+  lsSavedT: '"{name}" is saved: pick it in any book\'s Gallery.', lsReplacedT: '"{name}" is replaced with these settings.',
+  lsRenamedT: 'Renamed to "{name}".', lsDeletedT: '"{name}" is deleted.', lsFullT: 'You have {max} layouts, the most an account keeps. Delete one to save a new one.',
+};
+const ML_TRANSLATIONS = {
+  zh: { lsNameL: '版式名称（留空：用它自己的名称）', lsSave: '保存', lsRename: '改名…', lsDelete: '删除', tplYours: '我的',
+    lsReplaceQ: '已经有一个叫“{name}”的版式。用这些设置替换它吗？\n\n确定：替换 · 取消：保留它，把这个另存为新版式',
+    lsRenameQ: '这个版式的新名称', lsDeleteQ: '删除版式“{name}”吗？已经用它的书保持不变。',
+    lsSavedT: '“{name}”已保存：在任何一本书的图库里都能选它。', lsReplacedT: '“{name}”已换成这些设置。',
+    lsRenamedT: '已改名为“{name}”。', lsDeletedT: '“{name}”已删除。', lsFullT: '你已经有 {max} 个版式，这是一个账户的上限。删掉一个才能保存新的。' },
+  pl: { lsNameL: 'Nazwa układu (puste: jego własna nazwa)', lsSave: 'Zapisz', lsRename: 'Zmień nazwę…', lsDelete: 'Usuń', tplYours: 'Twoje',
+    lsReplaceQ: 'Jest już układ o nazwie „{name}”. Zastąpić go tymi ustawieniami?\n\nOK: zastąp · Anuluj: zostaw go i zapisz ten jako nowy układ',
+    lsRenameQ: 'Nowa nazwa tego układu', lsDeleteQ: 'Usunąć układ „{name}”? Książki zachowają to, co już mają.',
+    lsSavedT: 'Zapisano „{name}”: wybierz go w galerii dowolnej książki.', lsReplacedT: '„{name}” ma teraz te ustawienia.',
+    lsRenamedT: 'Nowa nazwa: „{name}”.', lsDeletedT: 'Usunięto „{name}”.', lsFullT: 'Masz {max} układów, najwięcej, ile mieści konto. Usuń jeden, aby zapisać nowy.' },
+  fr: { lsNameL: 'Nom de la mise en page (vide : son propre nom)', lsSave: 'Enregistrer', lsRename: 'Renommer…', lsDelete: 'Supprimer', tplYours: 'Les vôtres',
+    lsReplaceQ: 'Il existe déjà une mise en page « {name} ». La remplacer par ces réglages ?\n\nOK : la remplacer · Annuler : la garder et enregistrer celle-ci comme nouvelle mise en page',
+    lsRenameQ: 'Nouveau nom de cette mise en page', lsDeleteQ: 'Supprimer la mise en page « {name} » ? Les livres gardent ce qu’ils ont déjà.',
+    lsSavedT: '« {name} » est enregistrée : choisissez-la dans la galerie de n’importe quel livre.', lsReplacedT: '« {name} » a maintenant ces réglages.',
+    lsRenamedT: 'Renommée « {name} ».', lsDeletedT: '« {name} » est supprimée.', lsFullT: 'Vous avez {max} mises en page, le maximum d’un compte. Supprimez-en une pour en enregistrer une nouvelle.' },
+  de: { lsNameL: 'Name des Layouts (leer: sein eigener Name)', lsSave: 'Speichern', lsRename: 'Umbenennen…', lsDelete: 'Löschen', tplYours: 'Deine',
+    lsReplaceQ: 'Es gibt schon ein Layout namens „{name}“. Durch diese Einstellungen ersetzen?\n\nOK: ersetzen · Abbrechen: behalten und dieses als neues Layout speichern',
+    lsRenameQ: 'Neuer Name für dieses Layout', lsDeleteQ: 'Layout „{name}“ löschen? Bücher behalten, was sie schon haben.',
+    lsSavedT: '„{name}“ ist gespeichert: wähle es in der Galerie jedes Buchs.', lsReplacedT: '„{name}“ hat jetzt diese Einstellungen.',
+    lsRenamedT: 'Umbenannt in „{name}“.', lsDeletedT: '„{name}“ ist gelöscht.', lsFullT: 'Du hast {max} Layouts, so viele wie ein Konto behält. Lösche eins, um ein neues zu speichern.' },
+  es: { lsNameL: 'Nombre del diseño (vacío: su propio nombre)', lsSave: 'Guardar', lsRename: 'Cambiar nombre…', lsDelete: 'Borrar', tplYours: 'Tuyos',
+    lsReplaceQ: 'Ya hay un diseño llamado «{name}». ¿Reemplazarlo con estos ajustes?\n\nAceptar: reemplazarlo · Cancelar: conservarlo y guardar este como diseño nuevo',
+    lsRenameQ: 'Nuevo nombre para este diseño', lsDeleteQ: '¿Borrar el diseño «{name}»? Los libros conservan lo que ya tienen.',
+    lsSavedT: '«{name}» está guardado: elígelo en la galería de cualquier libro.', lsReplacedT: '«{name}» tiene ahora estos ajustes.',
+    lsRenamedT: 'Ahora se llama «{name}».', lsDeletedT: '«{name}» está borrado.', lsFullT: 'Tienes {max} diseños, lo máximo que guarda una cuenta. Borra uno para guardar otro nuevo.' },
+  ja: { lsNameL: 'レイアウトの名前（空欄：元の名前）', lsSave: '保存', lsRename: '名前を変える…', lsDelete: '削除', tplYours: '自分の',
+    lsReplaceQ: '「{name}」というレイアウトがもうあります。この設定で置き換えますか？\n\nOK：置き換える · キャンセル：残して、これを新しいレイアウトとして保存',
+    lsRenameQ: 'このレイアウトの新しい名前', lsDeleteQ: 'レイアウト「{name}」を削除しますか？ もう使っている本はそのままです。',
+    lsSavedT: '「{name}」を保存しました：どの本のギャラリーでも選べます。', lsReplacedT: '「{name}」をこの設定にしました。',
+    lsRenamedT: '「{name}」に名前を変えました。', lsDeletedT: '「{name}」を削除しました。', lsFullT: 'レイアウトが {max} 個あります。1つのアカウントの上限です。新しく保存するには1つ削除してください。' },
+  ko: { lsNameL: '레이아웃 이름 (비우면: 원래 이름)', lsSave: '저장', lsRename: '이름 바꾸기…', lsDelete: '삭제', tplYours: '내 것',
+    lsReplaceQ: '"{name}" 레이아웃이 이미 있어요. 이 설정으로 바꿀까요?\n\n확인: 바꾸기 · 취소: 그대로 두고 이것을 새 레이아웃으로 저장',
+    lsRenameQ: '이 레이아웃의 새 이름', lsDeleteQ: '"{name}" 레이아웃을 삭제할까요? 이미 쓰고 있는 책은 그대로예요.',
+    lsSavedT: '"{name}" 저장됨: 어느 책의 갤러리에서든 고를 수 있어요.', lsReplacedT: '"{name}"에 이 설정을 넣었어요.',
+    lsRenamedT: '"{name}"(으)로 이름을 바꿨어요.', lsDeletedT: '"{name}" 삭제됨.', lsFullT: '레이아웃이 {max}개예요. 한 계정에 둘 수 있는 최대입니다. 새로 저장하려면 하나를 지우세요.' },
+};
+for (const code of Object.keys(UI)) Object.assign(UI[code], ML_EN, ML_TRANSLATIONS[code] || {});

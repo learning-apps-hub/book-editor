@@ -167,6 +167,52 @@ const full = O.MAX_BYTES;   // one photo listed as nearly 2 GB shows the limit
   ok((await call('GET', '/api/own', { as: 'ed@example.com' })).body.near.includes('bytes'), 'near 2 GB says so');
   R2.list = list; }
 
+// ---- Her own layouts (row …81ac slice 2): one file per account, per layout the newer copy, deleted ones as marks ----
+const lay = (id, name, changed, extra = {}) => ({ id, name, from: 'a5', look: { body_pt: 16 }, changed, ...extra });
+const T1 = '2026-12-04T01:00:00.000Z', T2 = '2026-12-04T02:00:00.000Z', T3 = '2026-12-04T03:00:00.000Z';
+eq(O.mergeLayouts([lay('my-aaaaaa', 'Big words', T1)], [lay('my-aaaaaa', 'Big words 2', T2)]).map(x => x.name), ['Big words 2'], 'newer copy wins');
+eq(O.mergeLayouts([lay('my-aaaaaa', 'Big words', T2)], [lay('my-aaaaaa', 'Old', T1)]).map(x => x.name), ['Big words'], 'older copy loses');
+eq(O.mergeLayouts([lay('my-aaaaaa', 'Big words', T2)], [{ id: 'my-aaaaaa', changed: T2, deleted: true }])[0].deleted, true, 'a delete wins a tie');
+eq(O.mergeLayouts([{ id: 'my-aaaaaa', changed: '2026-01-01T00:00:00.000Z', deleted: true }], [], Date.parse(T1)), [], 'a mark over 180 days old goes');
+eq(O.mergeLayouts([lay('my-aaaaaa', 'A', T1)], [lay('my-bbbbbb', 'B', T2)]).map(x => x.id), ['my-bbbbbb', 'my-aaaaaa'], 'newest first');
+for (const [x, why] of [[{ id: 'own-aaaaaa', name: 'x', from: 'a5', look: {}, changed: T1 }, 'book id'], [lay('my-aaaaaa', '', T1), 'no name'],
+  [lay('my-aaaaaa', 'x'.repeat(41), T1), 'name over 40'], [lay('my-aaaaaa', 'x', T1, { from: '../a5' }), 'odd template'], [lay('my-aaaaaa', 'x', T1, { look: [] }), 'look not an object'],
+  [lay('my-aaaaaa', 'x', 'yesterday'), 'odd date']])
+  assert.throws(() => O.cleanLayout(x), /bad-layouts/, why), pass++;
+eq(O.cleanLayout({ id: 'my-aaaaaa', changed: T1, deleted: true, name: 'gone', look: { a: 1 } }), { id: 'my-aaaaaa', changed: T1, deleted: true }, 'a mark keeps no name or look');
+eq(O.cleanLayout(lay('my-aaaaaa', '  Big words ', T1, { extra: 'x' })).name, 'Big words', 'name trimmed, other keys dropped');
+const putL = (as, layouts, o = {}) => call('PUT', '/api/own/layouts', { as, raw: JSON.stringify({ layouts }), ...o });
+eq((await call('GET', '/api/own/layouts')).status, 401, 'layouts: signed out, none');
+eq((await putL(undefined, [])).status, 401, 'layouts: signed out, no save');
+eq((await putL('ed@example.com', [], { origin: 'https://evil.example' })).status, 403, 'layouts: other site refused');
+eq((await call('GET', '/api/own/layouts', { as: 'ed@example.com' })).body.layouts, [], 'none yet');
+r = await putL('ed@example.com', [lay('my-aaaaaa', 'Big words', T1)]);
+ok(r.status === 200 && r.body.layouts.length === 1 && R2.has(O.layoutsKey(vEd)), 'saved in her account');
+r = await putL('ed@example.com', [lay('my-bbbbbb', 'Calm', T2)]);
+eq(r.body.layouts.map(x => x.id), ['my-bbbbbb', 'my-aaaaaa'], 'another device: both kept');
+r = await putL('ed@example.com', [{ id: 'my-aaaaaa', changed: T3, deleted: true }]);
+ok(r.body.layouts.find(x => x.id === 'my-aaaaaa').deleted, 'deleted: a mark stays for other devices');
+r = await putL('ed@example.com', [lay('my-aaaaaa', 'Big words', T1)]);
+ok(r.body.layouts.find(x => x.id === 'my-aaaaaa').deleted, 'an old device does not bring it back');
+eq((await call('GET', '/api/own/layouts', { as: 'rita@example.com' })).body.layouts, [], 'Rita sees none of Ed\'s');
+eq((await putL('ed@example.com', [{ id: 'my-cccccc', name: 'x' }])).status, 400, 'a wrong layout refused');
+eq((await call('PUT', '/api/own/layouts', { as: 'ed@example.com', raw: '{' })).status, 400, 'not JSON refused');
+eq((await call('DELETE', '/api/own/layouts', { as: 'ed@example.com' })).status, 405, 'no delete of the whole file');
+eq((await call('GET', '/api/own/layouts/x', { as: 'ed@example.com' })).status, 404, 'nothing under layouts/');
+{ const many = Array.from({ length: 99 }, (_, i) => lay('my-' + String(i).padStart(6, '0'), 'L' + i, T1));
+  eq((await putL('ed@example.com', many)).body.layouts.filter(x => !x.deleted).length, 100, '100 layouts kept');
+  eq((await putL('ed@example.com', [lay('my-zzzzzz', 'One more', T2)])).body.error, 'too-many-layouts', 'the 101st refused');
+  eq((await putL('ed@example.com', [lay('my-000001', 'Renamed', T3)])).status, 200, 'at the limit, one of hers still changes');
+  eq((await call('GET', '/api/own', { as: 'ed@example.com' })).body.books.map(b => b.id), ['own-a1b2c3'], 'layouts are not counted as books'); }
+{ const vRita = await S.voiceIdOf(env, 'rita@example.com');
+  r = await putL('rita@example.com', [lay('my-rrrrrr', 'Rita', T1)]);
+  ok(r.body.layouts.length === 1 && R2.has(O.layoutsKey(vRita)), 'Rita\'s saved under her own id, apart from Ed\'s'); }
+{ const put = R2.put; let n = 0;   // another device writes between the read and the write: read again, both kept
+  R2.put = async (k, b, o) => { if (k === O.layoutsKey(vEd) && !n++) await put(k, JSON.stringify({ layouts: [lay('my-yyyyyy', 'Other device', T3)] }), {}); return put(k, b, o); };
+  r = await putL('ed@example.com', [lay('my-000002', 'Again', T3)]);
+  R2.put = put;
+  ok(r.status === 200 && r.body.layouts.some(x => x.id === 'my-yyyyyy') && r.body.layouts.some(x => x.id === 'my-000002'), 'a write in between: read again, both kept'); }
+
 // ---- Delete ----
 r = await call('DELETE', '/api/own/own-a1b2c3', { as: 'ed@example.com' });
 ok(r.status === 200 && r.body.usage.books === 0 && !R2.keys().some(k => k.includes('own-a1b2c3')), 'deleted with every photo');
