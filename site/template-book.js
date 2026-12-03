@@ -129,6 +129,8 @@ async function measure(s, book, list, css) {
 export const siteCss = css => css.split('\n').filter(l => !l.startsWith('@font-face')).join('\n')
   + '\n.pg{font-variant-ligatures:none;font-kerning:normal;box-sizing:border-box}';
 
+// The template part fonts (fonts.css; pdf.js PART_FONT_FILES: keep the two lists alike), loaded when the stylesheet uses them.
+export const PART_FAMILIES = ['PartNunito', 'PartAndika'];
 const FONT_PROBE = { latin: ['BookLatin', 'Hg'], han: ['BookHan', '狐'], kana: ['BookKana', 'の'], hangul: ['BookHangul', '이'] };
 
 /**
@@ -156,7 +158,8 @@ export async function buildTemplate({ book, story, languages, templateId, urls =
 
   // Fonts first: the measured words must be in the very fonts pdf.js embeds.
   const scripts = new Set(['latin', ...langs.map(l => l.script).filter(x => x in FONT_PROBE)]);
-  await Promise.all([...scripts].map(sc => document.fonts.load(`16px ${FONT_PROBE[sc][0]}`, FONT_PROBE[sc][1]).catch(() => [])));
+  const probes = [...[...scripts].map(sc => FONT_PROBE[sc]), ...PART_FAMILIES.filter(f => css.includes(f)).map(f => [f, 'Hg'])];
+  await Promise.all(probes.map(([fam, text]) => document.fonts.load(`16px ${fam}`, text).catch(() => [])));
   Tpl.placeVignettes(s, list, await measure(s, model, list, css));
 
   // Each picture as eBooks prints it.

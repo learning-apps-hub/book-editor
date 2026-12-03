@@ -32,6 +32,7 @@ PY
 )
 python3 -B "$here/tools/make_frames_fixture.py" "$tools"
 "$eb/.venv/bin/python" -B "$here/tools/make_templates_fixture.py" "$eb"
+"$eb/.venv/bin/python" -B "$here/tools/make_part_fonts.py" "$tools/fonts" "$here/site/fonts"
 node "$here/tools/check_kit.mjs"
 node "$here/site/tests/frames.test.mjs"
 node "$here/site/tests/templates.test.mjs"
