@@ -1,0 +1,131 @@
+{
+ "format": "book-editor-theme-voice",
+ "formatVersion": 1,
+ "about": "Santa's voice for the guide bubbles: one clip per bubble and language, made by tools/make_santa_voice.py. A language not listed shows bubbles only.",
+ "voices": {
+  "en": "en_US-john-medium",
+  "zh": "zh_CN-chaowen-medium"
+ },
+ "credits": {
+  "en_US-john-medium": "Piper voice \"John\" (LibriVox reading, public domain)",
+  "zh_CN-chaowen-medium": "Piper voice \"Chaowen\" (CC0)"
+ },
+ "clips": {
+  "en": {
+   "gdHiAnon": {
+    "file": "en-gdHiAnon.mp3",
+    "hash": "c390be1a33db5ccb",
+    "say": "Ho ho ho! Welcome! Shall I show you around?",
+    "sec": 3.3,
+    "text": "Ho ho ho! Welcome! Shall I show you around?"
+   },
+   "gdShelf": {
+    "file": "en-gdShelf.mp3",
+    "hash": "6e19cb7bf7129b78",
+    "say": "Tap a book on the shelf to open it.",
+    "sec": 1.9,
+    "text": "Tap a book on the shelf to open it."
+   },
+   "gdRead": {
+    "file": "en-gdRead.mp3",
+    "hash": "323b27b9e6405c0d",
+    "say": "In a book, the big round buttons turn the pages, and the button with two A's makes the words bigger.",
+    "sec": 6.8,
+    "text": "In a book, the big round buttons turn the pages, and Aa makes the words bigger."
+   },
+   "gdLang": {
+    "file": "en-gdLang.mp3",
+    "hash": "966f102ba57b9983",
+    "say": "The globe changes the language of the buttons.",
+    "sec": 3.0,
+    "text": "The globe changes the language of the buttons."
+   },
+   "gdVoice": {
+    "file": "en-gdVoice.mp3",
+    "hash": "c3e422c4f0ec6d26",
+    "say": "In a book, tap the microphone to record the story in your own voice.",
+    "sec": 4.3,
+    "text": "In a book, tap the microphone to record the story in your own voice."
+   },
+   "gdMore": {
+    "file": "en-gdMore.mp3",
+    "hash": "b1d44ebbd663231e",
+    "say": "Tap the three dots on a book to download it as a PDF.",
+    "sec": 3.5,
+    "text": "Tap ⋯ on a book to download it as a PDF."
+   },
+   "gdMoreEd": {
+    "file": "en-gdMoreEd.mp3",
+    "hash": "ca5ab6b2c605ecbb",
+    "say": "Tap the three dots on a book to download it as a PDF, or to add it to your shelf and change it.",
+    "sec": 5.6,
+    "text": "Tap ⋯ on a book to download it as a PDF, or to add it to your shelf and change it."
+   },
+   "gdEnd": {
+    "file": "en-gdEnd.mp3",
+    "hash": "3a4eafbc2f6f44ab",
+    "say": "That's all! I'll have a little rest now. Tap me any time to see this again. Merry Christmas!",
+    "sec": 6.5,
+    "text": "That's all! I'll have a little rest now. Tap me any time to see this again. Merry Christmas!"
+   }
+  },
+  "zh": {
+   "gdHiAnon": {
+    "file": "zh-gdHiAnon.mp3",
+    "hash": "36e511b86a04a94d",
+    "say": "呵呵呵！欢迎你！要我带你四处看看吗？",
+    "sec": 4.5,
+    "text": "呵呵呵！欢迎你！要我带你四处看看吗？"
+   },
+   "gdShelf": {
+    "file": "zh-gdShelf.mp3",
+    "hash": "4693f30b28984edf",
+    "say": "点书架上的一本书，就可以打开它。",
+    "sec": 3.9,
+    "text": "点书架上的一本书，就可以打开它。"
+   },
+   "gdRead": {
+    "file": "zh-gdRead.mp3",
+    "hash": "d7db0bd147a4fede",
+    "say": "在书里，点两个大圆按钮翻页，点字号按钮可以把字变大。",
+    "sec": 5.9,
+    "text": "在书里，点两个大圆按钮翻页，点 Aa 可以把字变大。"
+   },
+   "gdLang": {
+    "file": "zh-gdLang.mp3",
+    "hash": "cedd073ecf02e32d",
+    "say": "点地球可以换按钮的语言。",
+    "sec": 2.5,
+    "text": "点地球可以换按钮的语言。"
+   },
+   "gdVoice": {
+    "file": "zh-gdVoice.mp3",
+    "hash": "ef1873563818ea80",
+    "say": "在书里点麦克风，就能用你自己的声音把故事录下来。",
+    "sec": 5.3,
+    "text": "在书里点麦克风，就能用你自己的声音把故事录下来。"
+   },
+   "gdMore": {
+    "file": "zh-gdMore.mp3",
+    "hash": "3500e40cad7c9ff0",
+    "say": "点书上的三个点，可以下载成文件。",
+    "sec": 3.9,
+    "text": "点书上的 ⋯，可以下载 PDF。"
+   },
+   "gdMoreEd": {
+    "file": "zh-gdMoreEd.mp3",
+    "hash": "2fde9e70ffe3007d",
+    "say": "点书上的三个点，可以下载成文件，也可以把书加到你的书架上来修改。",
+    "sec": 7.2,
+    "text": "点书上的 ⋯，可以下载 PDF，也可以把书加到你的书架上来修改。"
+   },
+   "gdEnd": {
+    "file": "zh-gdEnd.mp3",
+    "hash": "2490ce0db97a251f",
+    "say": "就这些啦！我去歇一会儿。想再看一遍，随时点我。圣诞快乐！",
+    "sec": 7.6,
+    "text": "就这些啦！我去歇一会儿。想再看一遍，随时点我。圣诞快乐！"
+   }
+  }
+ }
+}

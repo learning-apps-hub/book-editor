@@ -159,7 +159,14 @@ html.rdmode body {
 .gd-l::before { right: -.5rem; }
 .gd-bub p { position: relative; margin: 0 1.8rem .8rem 0; font-size: 1.1rem; font-weight: 700; line-height: 1.4; overflow-wrap: break-word; }
 .gd-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; }
-.gd-n { margin-right: auto; color: var(--muted); font-size: .95rem; font-weight: 700; }
+.gd-lt { margin-right: auto; display: flex; align-items: center; gap: .5rem; }
+.gd-n { color: var(--muted); font-size: .95rem; font-weight: 700; }
+.gd-snd { width: 2.75rem; height: 2.75rem; display: inline-grid; place-items: center; padding: 0; border: 2px solid var(--rd-line); border-radius: 50%;
+  background: transparent; color: inherit; cursor: pointer; }
+.gd-snd svg { width: 1.4rem; height: 1.4rem; }
+.gd-snd[aria-pressed="false"] { color: var(--muted); }
+.gd-snd:hover { background: var(--rd-line); }
+.gd-snd:focus-visible { outline: 3px solid var(--sc-light, #F5B82E); outline-offset: 2px; }
 .gd-x { position: absolute; top: .3rem; right: .3rem; width: 2.75rem; height: 2.75rem; border: 0; border-radius: 50%; padding: 0;
   background: none; color: var(--muted); font-size: 1.7rem; line-height: 1; cursor: pointer; }
 .gd-x:hover { background: var(--rd-line); }

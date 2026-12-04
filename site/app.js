@@ -56,7 +56,7 @@ const S = {
   vc: { on: false, lang: {}, takes: {}, run: null, play: null, lit: null, err: '', busy: false, tok: 0,
     pend: {}, tkFail: {},   // B8: takes not yet confirmed kept { id: { 'l/at': { take, state: 'saving' | 'unkept', why } } }; books whose takes did not load
     voices: {}, pick: {}, blobs: {}, who: false, send: null, ask: false },   // PR 2b: this book's voices on the server, Send / Remove
-  theme: null, toyBusy: null, guide: null, gdFresh: false,                                  // { id, base, slots } while a holiday scene is on (loadTheme); toyBusy: book id
+  theme: null, toyBusy: null, guide: null, gdFresh: false, gdSaid: null,                    // { id, base, slots, voice } while a holiday scene is on (loadTheme); toyBusy: book id
   route: { view: 'library' },
   shelf: null, folders: [], shelfError: null, covers: {},      // shelf: book records from this device
   adding: null,                                                // { id, n, m } while a book is copied in
@@ -307,7 +307,8 @@ function readHome() {
   const k = Read.pickKeep(lib, S.places), kb = k && books.find(b => b.id === k.id);
   // Santa's tour stops (row …8115): a stop whose button this person does not have is left out
   const stops = Read.GUIDE_STOPS.filter(x => x === 'shelf' ? books.length > 0 : x === 'read' ? !!kb : x === 'more' ? books.some(b => b.menu) : true);
-  const guide = S.theme ? { at: S.guide ? S.guide.at : null, stops, name: S.acct && S.acct !== 'none' ? S.acct.name : '', editor: canWorkshop(), fresh: S.gdFresh } : null;
+  const guide = S.theme ? { at: S.guide ? S.guide.at : null, stops, name: S.acct && S.acct !== 'none' ? S.acct.name : '', editor: canWorkshop(), fresh: S.gdFresh,
+    snd: S.theme.voice?.[S.ui] ? store.get('be.gdsnd') !== 'off' : null } : null;
   const scene = S.theme ? Read.sceneHtml({ T, esc, ...S.theme, books, guide }) : '';
   return Read.homeHtml({ T, esc, name: S.acct && S.acct !== 'none' ? S.acct.name : '', books, menuFor: S.rdMenu, scene,
     keep: kb ? { ...k, title: kb.title, cover: kb.cover } : null, workshop: canWorkshop(), uiName: UI[S.ui].name, sample: S.sample ? T('sample') : '' });
@@ -332,7 +333,9 @@ async function loadTheme() {
     if (!t) return;
     const base = `themes/${t.id}/`, slots = await getJson(base + 'slots.json');
     document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: base + 'theme.css' }));
-    S.theme = { id: t.id, base, slots };
+    // Santa's voice (row …8115): themes.json names the room's voice.json; a room or a language without clips = bubbles only
+    const voice = t.voice ? await getJson(base + t.voice).catch(() => null) : null;
+    S.theme = { id: t.id, base, slots, voice: voice?.clips || null };
     if ((slots.wide?.guide || slots.tall?.guide) && store.get('be.guide') !== 'seen') S.guide = { at: 0 };   // first open on this device: Santa says hello (row …8115)
     if (S.route.view === 'library') render();
   } catch { /* no scene */ }
@@ -2071,10 +2074,23 @@ function render() {
   const gs = r.view === 'library' && app.querySelector('.gd-bub')?.dataset.stop;
   const ring = { shelf: '.sc-bk, .rd-shelf .rd-open', read: '.rd-keep .rd-big', lang: '[data-act="lang-open"]', more: '.rd-more' }[gs];
   if (ring) app.querySelector(ring)?.classList.add('gd-ring');
+  guideSay(r.view === 'library' && app.querySelector('.gd-bub [aria-pressed="true"]') && app.querySelector('.gd-bub')?.dataset.say);
   // The Library ⋯ menu: under a narrow cover in the first column the right-anchored menu would run past the left edge, so
   // anchor it left. Done here, not in the click handler, so every re-render with the menu open keeps it (Larry, PR #13).
   const menu = r.view === 'library' && S.rdMenu && app.querySelector('.rd-menu');
   if (menu && menu.getBoundingClientRect().left < 8) menu.classList.add('rd-menu-l');
+}
+// Santa's voice (row …8115, Owner's picks 4 Dec 2026): the clip of the bubble on screen, once; a new bubble, sound off, his seat
+// or another screen stops it. A browser plays sound only after a tap, so the welcome may stay silent; Show me starts him.
+let gdAudio = null;
+function guideSay(key) {
+  const clip = key && S.theme?.voice?.[S.ui]?.[key], id = clip ? `${S.ui}/${key}/${S.guide?.at}` : null;
+  if (id === S.gdSaid) return;
+  S.gdSaid = id;
+  if (gdAudio) { gdAudio.pause(); gdAudio = null; }
+  if (!clip) return;
+  gdAudio = new Audio(S.theme.base + 'voice/' + clip.file);
+  gdAudio.play().catch(() => { /* blocked before the first tap, or no sound here: the bubble still says it */ });
 }
 let toastTimer;
 function toast(m) {
@@ -2168,6 +2184,11 @@ document.addEventListener('click', e => {
   if (a === 'gd-show' || a === 'gd-next' || a === 'gd-start') {
     S.guide = { at: a === 'gd-start' ? 1 : (S.guide?.at || 0) + 1 }; S.gdFresh = false; render();
     return document.querySelector('.gd-bub [data-gdf]')?.focus({ preventScroll: true });
+  }
+  if (a === 'gd-snd') {
+    const on = store.get('be.gdsnd') === 'off';
+    store.set('be.gdsnd', on ? 'on' : 'off'); guideSay(null); render();   // off: stops him now; on: this bubble again
+    return document.querySelector('.gd-snd')?.focus({ preventScroll: true });
   }
   if (a === 'gd-sit') {
     S.guide = null; S.gdFresh = true; store.set('be.guide', 'seen'); render(); S.gdFresh = false;
