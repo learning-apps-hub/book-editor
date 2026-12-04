@@ -11,7 +11,7 @@
 import { sameOrigin, readPeople, cleanEmail, HttpError, json, errorResponse } from '../../../server/access.js';
 import { requireAdmin } from '../../../server/session.js';
 import {
-  readIndex, writeIndex, listAll, deleteAll, picturePaths, bookPrefix, typeOf, toyKey, toyKind, ID_RE, V_RE, PATH_RE, TOY_RE, MAX_BOOKS, MAX_FILE, MAX_TOY,
+  readIndex, writeIndex, listAll, deleteAll, picturePaths, shelfPicture, bookPrefix, typeOf, toyKey, toyKind, ID_RE, V_RE, PATH_RE, TOY_RE, MAX_BOOKS, MAX_FILE, MAX_TOY,
 } from '../../../server/library.js';
 
 async function body(request) {
@@ -83,7 +83,7 @@ async function commit(env, me, id, v) {
   const old = books.find(b => b.id === id);
   if (!old && books.length >= MAX_BOOKS) throw new HttpError(400, 'too-many');
   const languages = Array.isArray(book.languages) ? book.languages.filter(l => typeof l === 'string').slice(0, 40) : [];
-  const front = book.pictures?.covers?.front;
+  const front = shelfPicture(book);   // the shelf shows a picture, never just the name
   const entry = {
     id, v, bookVersion: Number(book.bookVersion) || 1, ...(Number(book.round) > 1 ? { round: Number(book.round) } : {}),
     titles: strMap(book.titles, 200), languages, languageNames: strMap(book.languageNames, 60),

@@ -158,7 +158,7 @@ await put(v2, 'book.json', JSON.stringify({ ...book, bookVersion: 3, round: 1, p
 await put(v2, 'story.json', JSON.stringify(story));
 await put(v2, 'pictures/colour/01.png', new Uint8Array([4]));
 r = await call(BK.onRequestPost, req('POST', '/api/admin/books', { as: 'boss@example.com', body: { action: 'commit', id: 'fox', v: v2 } }));
-eq([r.body.books[0].bookVersion, r.body.books[0].round, r.body.books[0].cover, r.body.books[0].access['ed@example.com']], [3, undefined, undefined, 'edit'], 'replaced, access kept');
+eq([r.body.books[0].bookVersion, r.body.books[0].round, r.body.books[0].cover, r.body.books[0].access['ed@example.com']], [3, undefined, 'fox/pictures/colour/01.png', 'edit'], 'replaced, access kept; no front cover → the first page is its shelf picture');
 ok(R2.keys().filter(k => k.startsWith('books/fox/') && k !== 'books/fox/toy.webp').every(k => k.startsWith(`books/fox/${v2}/`)), 'old copy and unfinished upload removed');
 ok(R2.has('books/fox/toy.webp') && /^fox\/toy\.webp\?/.test(r.body.books[0].toy), 'the toy stays with the new copy');
 r = await call(BK.onRequestPost, req('POST', '/api/admin/books', { as: 'ed@example.com', body: { action: 'toy-remove', id: 'fox' } }));
@@ -252,4 +252,12 @@ eq([fr.status, fr.headers.get('content-type'), (await fr.arrayBuffer()).byteLeng
 fr = await FONT.onRequestGet({ request: req('GET', '/fonts/Nunito.woff2'), env, params: { name: 'Nunito.woff2' }, next });
 eq(await fr.text(), 'STATIC', 'other fonts are plain files');
 
+{ const SP = L.shelfPicture;
+// The shelf picture (Owner 4 Dec): front cover, else the lowest-numbered page's picture; none → null (the name shows)
+eq(SP({ pictures: { covers: { front: 'c/f.jpg' }, colour: { 1: 'a.jpg' } } }), 'c/f.jpg', 'front cover first');
+eq(SP({ pictures: { covers: { back: 'b.jpg' }, colour: { 10: 'p10.jpg', 2: 'p2.jpg' } } }), 'p2.jpg', 'no front cover → first page, by number');
+eq(SP({ pictures: { colouring: { 1: 'line.png' }, small: { 3: 's3.jpg' } } }), 's3.jpg', 'colour, then small, then colouring');
+eq(SP({ pictures: { colouring: { 1: 'line.png' } } }), 'line.png', 'colouring only');
+eq(SP({ pictures: {} }), null, 'no pictures → none'); eq(SP({}), null, 'no pictures key → none');
+}
 console.log(`library.test: ${pass} passed`);

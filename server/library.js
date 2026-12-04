@@ -78,6 +78,18 @@ export async function deleteAll(env, keys) {
   for (let i = 0; i < keys.length; i += 1000) await env.LIBRARY.delete(keys.slice(i, i + 1000));
 }
 
+/** The shelf picture of a book.json (Owner 4 Dec: "the cover picture would be sufficient"): its front cover, else its
+ *  first page's picture (colour, small, then colouring, as the reader shows a page); null when it has none. */
+export function shelfPicture(book) {
+  const P = book?.pictures || {};
+  if (typeof P.covers?.front === 'string') return P.covers.front;
+  for (const t of ['colour', 'small', 'colouring']) {
+    const k = Object.keys(P[t] || {}).filter(n => typeof P[t][n] === 'string').sort((a, b) => Number(a) - Number(b))[0];
+    if (k !== undefined) return P[t][k];
+  }
+  return null;
+}
+
 /** The picture paths a book.json lists (same rule as the app's shelf). */
 export function picturePaths(book) {
   const out = new Set();
