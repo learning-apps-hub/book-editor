@@ -15,6 +15,9 @@ import * as Voice from './voice.js';
 import * as VoiceIO from './voiceio.js';
 import * as Epub from './epub.js';
 import * as Make from './make.js';
+import * as TB from './template-book.js';
+import * as LS from './layout-settings.js';
+import * as ML from './mylayouts.js';
 import { flatMp4 } from './mp4flat.js';
 import { zipStore } from './zip.js';
 import { canPasskey, savePasskey, cancelled } from './signin/passkey.js';
@@ -53,7 +56,7 @@ const S = {
   vc: { on: false, lang: {}, takes: {}, run: null, play: null, lit: null, err: '', busy: false, tok: 0,
     pend: {}, tkFail: {},   // B8: takes not yet confirmed kept { id: { 'l/at': { take, state: 'saving' | 'unkept', why } } }; books whose takes did not load
     voices: {}, pick: {}, blobs: {}, who: false, send: null, ask: false },   // PR 2b: this book's voices on the server, Send / Remove
-  theme: null, toyBusy: null,                                  // { id, base, slots } while a holiday scene is on (loadTheme); toyBusy: book id
+  theme: null, toyBusy: null, guide: null, gdFresh: false, gdSaid: null,                    // { id, base, slots, voice } while a holiday scene is on (loadTheme); toyBusy: book id
   route: { view: 'library' },
   shelf: null, folders: [], shelfError: null, covers: {},      // shelf: book records from this device
   adding: null,                                                // { id, n, m } while a book is copied in
@@ -223,6 +226,7 @@ function onRoute() {
     flushSave();
     Object.assign(S, { pop: null, delC: null, editC: null, sendAsk: null });
   }
+  if (GAL.id && !(r.view === 'book' && r.id === GAL.id && r.tab === 'layout')) galleryClose();   // left the Layout tab: nothing stays tried
   if (r.view === 'book' && r.tab === 'story') S.scene[r.id] = r.n;
   if (r.view === 'book' && !S.me && !S.nameSheet) openId();
   if (r.view !== 'book') S.nameSheet = false;
@@ -301,7 +305,11 @@ function readHome() {
   };
   const books = lib.map(view);
   const k = Read.pickKeep(lib, S.places), kb = k && books.find(b => b.id === k.id);
-  const scene = S.theme ? Read.sceneHtml({ T, esc, ...S.theme, books }) : '';
+  // Santa's tour stops (row …8115): a stop whose button this person does not have is left out
+  const stops = Read.GUIDE_STOPS.filter(x => x === 'shelf' ? books.length > 0 : x === 'read' ? !!kb : x === 'more' ? books.some(b => b.menu) : true);
+  const guide = S.theme ? { at: S.guide ? S.guide.at : null, stops, name: S.acct && S.acct !== 'none' ? S.acct.name : '', editor: canWorkshop(), fresh: S.gdFresh,
+    snd: S.theme.voice?.[S.ui] ? store.get('be.gdsnd') !== 'off' : null } : null;
+  const scene = S.theme ? Read.sceneHtml({ T, esc, ...S.theme, books, guide }) : '';
   return Read.homeHtml({ T, esc, name: S.acct && S.acct !== 'none' ? S.acct.name : '', books, menuFor: S.rdMenu, scene,
     keep: kb ? { ...k, title: kb.title, cover: kb.cover } : null, workshop: canWorkshop(), uiName: UI[S.ui].name, sample: S.sample ? T('sample') : '' });
 }
@@ -325,7 +333,10 @@ async function loadTheme() {
     if (!t) return;
     const base = `themes/${t.id}/`, slots = await getJson(base + 'slots.json');
     document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: base + 'theme.css' }));
-    S.theme = { id: t.id, base, slots };
+    // Santa's voice (row …8115): themes.json names the room's voice.json; a room or a language without clips = bubbles only
+    const voice = t.voice ? await getJson(base + t.voice).catch(() => null) : null;
+    S.theme = { id: t.id, base, slots, voice: voice?.clips || null };
+    if ((slots.wide?.guide || slots.tall?.guide) && store.get('be.guide') !== 'seen') S.guide = { at: 0 };   // first open on this device: Santa says hello (row …8115)
     if (S.route.view === 'library') render();
   } catch { /* no scene */ }
 }
@@ -441,7 +452,7 @@ async function keepTake(id, l, at, take) {
   render();
 }
 function voiceRoute(prev, r) {
-  if (S.ab && !(r.view === 'read' && r.id === S.ab.id)) S.ab = null;                       // Apple Books sheet: only over its book
+  if (S.ab && !((r.view === 'read' || (r.view === 'book' && S.ab.opts?.lay)) && r.id === S.ab.id)) S.ab = null;                       // Apple Books sheet: only over its book
   if (VC.run && !(r.view === 'read' && r.id === VC.run.id && r.at === VC.run.at)) dropRun();   // turned the page or left: the take goes
   if (!(r.view === 'read' && prev.view === 'read' && r.id === prev.id)) { stopListen(); if (VC.on) recOff(); }
   else if (VC.play && r.at !== VC.play.at) {
@@ -754,22 +765,47 @@ const ownTakes = id => ({ ...remoteTakes(id, myServer(id)), ...(VC.takes[id] || 
 const abOwnCan = (id, l) => appleDevice() && hasVoiceIn(ownTakes(id), [l]);
 const abPlayable = codec => codec === 'mp4a' || (!!globalThis.BE_TEST_ANY_MP4 && !!codec);   // the QA's Chromium has no AAC encoder
 const fileSafe = s => String(s).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'book';
-async function abMake(id, opts = null) {   // opts = { own: true, langs: [l] }: my voice in that language (record mode's The End)
-  const B = S.books[id];
+/** The shelf book as its ePUB layout shows it (Layout tab, Format = EPUB; row …8157): the words with her changes, the
+ *  layout's languages, its pictures (colour, colouring or none) and covers (colour or line art). want = [[which, path]]. */
+function laySource(rec, target = layoutTarget(rec)) {
+  const st = layoutSettings(rec, target), eff = LS.effective(TB.template(baseId(rec, target)), st.look);
+  const story = rec.story.map(s => ({ number: s.number,
+    title: Object.fromEntries(rec.book.languages.map(l => [l, Work.value(rec, s.number, 'title', l)])),
+    text: Object.fromEntries(rec.book.languages.map(l => [l, Work.value(rec, s.number, 'text', l)])) }));
+  const P = rec.book.pictures || {}, cv = eff.covers || {}, want = [];
+  const main = (eff.pictures || {}).main || (eff.picture_style === 'lineart' ? 'colouring' : 'main');
+  const front = (cv.front === 'line' && P.lineart?.front) || P.covers?.front, back = (cv.back === 'line' && P.lineart?.back) || P.covers?.back;
+  if (front) want.push(['front', front]);
+  story.forEach((s, i) => { const k = String(s.number), p = main === 'none' ? null : main === 'colouring' ? P.colouring?.[k] : P.colour?.[k]; if (p) want.push([i + 1, p]); });
+  if (back) want.push(['back', back]);
+  return { book: rec.book, story, shown: st.languages.filter(l => rec.book.languages.includes(l)), want };
+}
+// opts = { own: true, langs: [l] }: my voice in that language (record mode's The End); { lay: true }: the shelf book in
+// its ePUB layout (the Layout tab's Export), with the voice Listen plays for it, or without sound when it has none.
+async function abMake(id, opts = null) {
+  const lay = !!opts?.lay, rec = lay && S.mine?.rec?.id === id ? S.mine.rec : null, B = lay ? rec && laySource(rec) : S.books[id];
   if (!B?.story) return;
-  const own = !!opts?.own, tok = {}, story = B.story, shown = own ? opts.langs : shownOf(id);
+  const own = !!opts?.own, tok = {}, story = B.story, shown = lay ? B.shown : own ? opts.langs : shownOf(id);
+  const live = () => S.ab?.tok === tok;
+  S.ab = { id, tok, opts, step: 'making', n: 0, m: 0, who: '', langs: [] };
+  if (lay) {                                    // the Layout tab has not read this book's voices yet
+    render();
+    await Promise.all([loadTakes(id), loadVoices(id)]).catch(() => {});
+    if (!live()) return;
+  }
   const heard = own ? ownTakes(id) : heardTakes(id), v = own ? { vid: ME_V } : pickedVoice(id);
   const narrator = !v ? '' : v.vid === ME_V ? acctName() || S.me?.nick || '' : v.name || '';
-  const live = () => S.ab?.tok === tok;
-  S.ab = { id, tok, opts, step: 'making', n: 0, m: 0, who: v?.vid === ME_V ? T('rdVcMe') : narrator || T('someone'),
-    langs: shown.filter(l => hasVoiceIn(heard, [l])).map(l => langName(l, B.book.languageNames)) };
+  Object.assign(S.ab, { who: !v ? '' : v.vid === ME_V ? T('rdVcMe') : narrator || T('someone'),
+    langs: shown.filter(l => hasVoiceIn(heard, [l])).map(l => langName(l, B.book.languageNames)) });
   render();
   try {
     const keys = Object.keys(heard).filter(k => { const l = langOfKey(k), n = +k.slice(l.length + 1); return shown.includes(l) && n >= 1 && n <= story.length; });
-    const P = B.book.pictures || {}, want = [];
-    if (P.covers?.front) want.push(['front', P.covers.front]);
-    story.forEach((s, i) => { const k = String(s.number), p = P.colour?.[k] || P.small?.[k] || P.colouring?.[k]; if (p) want.push([i + 1, p]); });
-    if (P.covers?.back) want.push(['back', P.covers.back]);
+    const P = B.book.pictures || {}, want = lay ? B.want : [];
+    if (!lay) {
+      if (P.covers?.front) want.push(['front', P.covers.front]);
+      story.forEach((s, i) => { const k = String(s.number), p = P.colour?.[k] || P.small?.[k] || P.colouring?.[k]; if (p) want.push([i + 1, p]); });
+      if (P.covers?.back) want.push(['back', P.covers.back]);
+    }
     S.ab.m = keys.length + want.length; render();
     const step = () => { if (live()) { S.ab.n++; render(); } };
     const audio = {}, playable = new Set();
@@ -780,24 +816,32 @@ async function abMake(id, opts = null) {   // opts = { own: true, langs: [l] }: 
       step();
     }
     const info = Epub.plan({ story, shown, heard, playable, noTitle: !titlesOn() });
-    if (!info.pages.length) { S.ab = { ...S.ab, step: 'none', info }; return render(); }
+    if (!info.pages.length && !lay) { S.ab = { ...S.ab, step: 'none', info }; return render(); }
+    const quiet = !info.pages.length;           // the Layout tab's file goes out all the same, without sound
     const pics = { pages: {} };
     for (const [which, path] of want) {
-      const r = await fetch(B.dir + path, { credentials: 'same-origin' });
-      if (!r.ok) throw new Error('pic-' + r.status);
-      const bytes = new Uint8Array(await r.arrayBuffer());
+      let bytes;
+      if (lay) {                                // the shelf's own copy of the picture; one that is gone leaves its page without
+        const blob = await Shelf.file(id, path);
+        bytes = blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+      } else {
+        const r = await fetch(B.dir + path, { credentials: 'same-origin' });
+        if (!r.ok) throw new Error('pic-' + r.status);
+        bytes = new Uint8Array(await r.arrayBuffer());
+      }
       if (!live()) return;
-      const pic = { path: `img/${which === 'front' || which === 'back' ? which : 'p' + which}.${(path.split('.').pop() || 'jpg').toLowerCase()}`, bytes };
+      const pic = bytes && { path: `img/${which === 'front' || which === 'back' ? which : 'p' + which}.${(path.split('.').pop() || 'jpg').toLowerCase()}`, bytes };
+      if (!pic) { step(); continue; }
       if (which === 'front' || which === 'back') pics[which] = pic; else pics.pages[which] = pic;
       step();
     }
     const { size, cuts } = abMeasure(story, shown, pics, heard);
     const title = titleOf(B.book.titles, B.book.languages, shown[0]);
-    const files = Epub.epubFiles({ bookId: id, vid: v?.vid || '', title, shown, story, takes: heard, audio, pics, cuts, size, narrator,
+    const files = Epub.epubFiles({ bookId: id, vid: v?.vid || '', title, shown, story, takes: heard, audio, pics, cuts, size, narrator: quiet ? '' : narrator,
       labels: { cover: T('rdCover'), page: n => T('rdPage', { n, m: story.length }), play: T('abPlay') }, modified: new Date().toISOString().replace(/\.\d+Z$/, 'Z') });
     const blob = new Blob([zipStore(files)], { type: 'application/epub+zip' });
     if (!live()) return;
-    Object.assign(S.ab, { step: 'ready', info, blob, name: fileSafe(`${title}${narrator ? ` (${narrator})` : ''}`) + '.epub' });
+    Object.assign(S.ab, { step: 'ready', info, blob, quiet, name: fileSafe(`${title}${narrator && !quiet ? ` (${narrator})` : ''}`) + '.epub' });
   } catch { if (!live()) return; S.ab.step = 'fail'; }
   render();
 }
@@ -840,7 +884,10 @@ async function abSave() {
 function abSheet() {
   const A = S.ab;
   if (!A) return '';
-  const I = A.info, what = [A.who, A.langs.join(', '), I ? T('abPages', { n: I.pages.length, m: I.pages.length + I.silent.length + I.missing.length }) : ''].filter(Boolean).join(' · ');
+  const I = A.info, lay = !!A.opts?.lay, rec = lay && S.mine?.rec?.id === A.id ? S.mine.rec : null;
+  // The Layout tab's file with no voice in it: the languages it shows, and a line that it has no sound yet.
+  const what = A.quiet ? (rec ? layoutSettings(rec).languages.map(l => langName(l, rec.book.languageNames)).join(', ') : '')
+    : [A.who, A.langs.join(', '), I ? T('abPages', { n: I.pages.length, m: I.pages.length + I.silent.length + I.missing.length }) : ''].filter(Boolean).join(' · ');
   const note = (list, one, many) => list?.length ? `<p class="abnote">${esc(T(list.length === 1 ? one : many, { list: listText(list) }))}</p>` : '';
   let body = '', acts;
   const close = label => `<button class="btn bigbtn" data-act="ab-close">${esc(T(label))}</button>`;
@@ -854,11 +901,13 @@ function abSheet() {
     body = `<p role="status">${esc(T('abNone'))}</p>`;
     acts = close('done');
   } else {
-    body = note(I.silent, 'abSilent1', 'abSilentN') + note(I.missing, 'rdVcMissing1', 'rdVcMissingN');
+    // No sound in the file: no voice at all (say so), or one Apple Books cannot play (name those pages, as the reader's sheet does).
+    body = A.quiet && !I.silent.length ? `<p class="abnote" id="ab-quiet">${esc(T('abQuiet'))}</p>`
+      : note(I.silent, 'abSilent1', 'abSilentN') + (A.quiet ? '' : note(I.missing, 'rdVcMissing1', 'rdVcMissingN'));
     acts = close('cancel') + `<button class="btn primary bigbtn" data-act="ab-save">${esc(T('abOpen'))}</button>`;
   }
   return `<div class="sheetbox" data-act="ab-close"><section class="card absheet" role="dialog" aria-modal="true" aria-labelledby="abh" data-stop="1">
-    <h2 id="abh">${esc(T('abBtn'))}</h2><p class="abwhat">${esc(what)}</p>${body}
+    <h2 id="abh">${esc(T(lay ? 'lsFmtEpub' : 'abBtn'))}</h2><p class="abwhat">${esc(what)}</p>${body}
     <div class="sheetacts">${acts}</div>${A.step === 'ready' ? `<p class="tiny muted abhow">${esc(T(iosSafari() ? 'abHow' : 'abHowDl'))}</p>` : ''}</section></div>`;
 }
 
@@ -971,9 +1020,9 @@ async function api(method, path, body) {
 }
 const errText = code => UI.en['err_' + String(code).replace(/-/g, '_')] ? T('err_' + code.replace(/-/g, '_')) : T('saveFail');
 async function loadAccount() {
-  if (S.acct && S.acct !== 'none') { if (S.acct.role === 'admin') { if (!S.people) loadPeople(); loadAdminBooks(); loadInbox(); loadAdminVoices(); } return; }
+  if (S.acct && S.acct !== 'none') { if (S.acct.role === 'admin') { if (!S.people) loadPeople(); loadAdminBooks(); loadInbox(); loadAdminVoices(); loadTplKit(); } return; }
   try { S.acct = await api('GET', 'api/me'); } catch { S.acct = 'none'; }
-  if (S.acct !== 'none' && S.acct.role === 'admin') { loadAdminBooks(); loadInbox(); loadAdminVoices(); return loadPeople(); }
+  if (S.acct !== 'none' && S.acct.role === 'admin') { loadAdminBooks(); loadInbox(); loadAdminVoices(); loadTplKit(); return loadPeople(); }
   render();
 }
 async function loadPeople() {
@@ -1067,7 +1116,38 @@ function settingsView() {
     ${canPasskey() ? `<button class="btn bigbtn${a.passkeys ? '' : ' primary'}" data-act="pk-save" ${S.pBusy ? 'disabled aria-busy="true"' : ''}>${esc(T('pkSaveHere'))}</button>` : ''}
     ${a.role === 'admin' ? `<p class="muted">${esc(T(a.hasPasscode ? 'passSet' : 'passNone'))}</p>${passForm}` : ''}
     <a class="btn bigbtn" href="/signout">${esc(T('signOut'))}</a></section>`;
-  return `<div class="home">${head}${acct}${a.role === 'admin' ? inboxCard() + booksCard() + peopleCard(a) : ''}</div>`;
+  return `<div class="home">${head}${acct}${a.role === 'admin' ? inboxCard() + booksCard() + templatesCard() + peopleCard(a) : ''}</div>`;
+}
+// ---- Admin: which of eBooks' templates Book Editor offers in Export to (B10 …8176; server/settings.js). None ticked = all. ----
+const loadTplKit = () => { if (!TB.kit() || !LS.options()) Promise.all([TB.loadKit(), LS.loadOptions()]).then(render, e => console.warn('templates kit', e)); };
+const tplTicks = () => S.tplDraft || S.acct?.templates || [];
+function templatesCard() {
+  const all = TB.kit()?.templates, ticks = tplTicks(), on = (all || []).filter(x => ticks.includes(x.id)).length;
+  const dirty = !!S.tplDraft && S.tplDraft.join() !== (S.acct?.templates || []).join();
+  const list = !all ? `<div class="loading">${esc(T('loading'))}</div>` : `<div class="laylist" role="group" aria-label="${esc(T('tplOfferT'))}">${all.map(x => {
+    const ck = ticks.includes(x.id);
+    return `<label class="layrow${ck ? ' on' : ''}"><input type="checkbox" data-tpl-tick value="${esc(x.id)}" ${ck ? 'checked' : ''}><span class="layname"><b>${esc(x.name || x.id)}</b></span></label>`; }).join('')}</div>
+    <p class="muted">${esc(on ? T('tplOfferN', { n: on, total: all.length }) : T('tplOfferAll', { total: all.length }))}</p>`;
+  return `<section class="card setcard"><h2>${esc(T('tplOfferT'))}</h2><p class="muted">${esc(T('tplOfferHelp'))}</p>${list}
+    <button class="btn primary bigbtn" data-act="tpl-save" ${!dirty || S.tplBusy ? 'disabled' : ''}${S.tplBusy ? ' aria-busy="true"' : ''}>${esc(T('save'))}</button></section>`;
+}
+function tplTick(id, on) {
+  const all = (TB.kit()?.templates || []).map(x => x.id), now = new Set(tplTicks());
+  if (on) now.add(id); else now.delete(id);
+  S.tplDraft = all.filter(x => now.has(x)); render();
+}
+async function saveTplTicks() {
+  if (!S.tplDraft || S.tplBusy) return;
+  S.tplBusy = true; render();
+  try { const r = await api('PUT', 'api/admin/settings', { templates: S.tplDraft }); S.acct.templates = r.templates; S.tplDraft = null; toast(T('tplSavedT')); }
+  catch (e) { toast(errText(e.code)); }
+  S.tplBusy = false; render();
+}
+// The templates in the Export-to menu: the ticked ones that this kit has, else all of them.
+function tplOffered() {
+  const all = TB.kit()?.templates || [], t = (S.acct && S.acct !== 'none' && S.acct.templates) || [];
+  const on = all.filter(x => t.includes(x.id));
+  return on.length ? on : all;
 }
 function peopleCard(a) {
   const f = S.pForm, seg = (name, k, opts) => `<div class="seg" role="group" aria-label="${esc(T(name))}">${opts.map(([v, l]) =>
@@ -1353,44 +1433,135 @@ const PV_CSS = `
 .half{position:relative}.half.on{outline:calc(4px/var(--z,.3)) solid #2F6B5E;outline-offset:-1mm;z-index:1}.body.over{outline:calc(2px/var(--z,.3)) dashed #9B2C2C}
 .pv-msg{padding:24px;font:15px Nunito,system-ui,sans-serif;color:#6B645A}`;
 
-const layoutTarget = rec => rec.layout?.target && Layout.TARGETS.some(([k]) => k === rec.layout.target) ? rec.layout.target : 'a5';
-const targetName = target => T((Layout.TARGETS.find(([k]) => k === target) || [])[1] || target);
+// A target: 'tpl:<id>' = one of eBooks' templates (kit/templates.json; B10), or 'changes' = the changes file for the author.
+// Book Editor's own TV / A5 / Custom went away (row …811b): a pick saved before opens as the nearest template.
+const OLD_TARGETS = { tv: 'tpl:tv', a5: 'tpl:a5', custom: 'tpl:book' };
+const DEFAULT_TARGET = 'tpl:a5';
+// One of her own layouts (row …81ac slice 2) is 'tpl:my-xxxxxx': her changes over the eBooks template it came from.
+// A book keeps its own copy in settings[target] ({ from, name, look, languages }), so a layout changed or deleted later
+// leaves it as it is; trying one in the Gallery (or a book with no copy yet) takes the layout's own settings.
+// Its name follows a rename (Larry's note 1 on PR #44): the line, the Gallery, the Preview and the PDF name all say the same.
+const isMine = t => /^my-/.test(TB.idOf(t) || '');
+function mineCopy(rec, target) {
+  const saved = rec?.layout?.settings?.[target], lay = ML.get(TB.idOf(target));
+  const trying = !!rec && GAL.id === rec.id && GAL.try === target;
+  if (lay && (trying || !saved?.from)) return { from: lay.from, look: lay.look || {}, name: lay.name };
+  return saved?.from ? { from: saved.from, look: saved.look || {}, name: lay?.name || saved.name || '' } : null;
+}
+// The eBooks template a target draws on.
+const baseId = (rec, target) => isMine(target) ? mineCopy(rec, target)?.from || null : TB.idOf(target);
+const knownTarget = (t, rec) => t === 'changes' || (TB.TARGET.test(t || '') && (isMine(t) ? !!baseId(rec, t) && (!TB.kit() || !!TB.template(baseId(rec, t)))
+  : (!TB.kit() || !!TB.template(TB.idOf(t)))));
+const savedTarget = rec => OLD_TARGETS[rec.layout?.target] || rec.layout?.target;
+// The first template shown: A5 when it is on offer (the creator's ticks, tplOffered), else the first one offered.
+const firstTarget = () => { const on = tplOffered(), a5 = TB.idOf(DEFAULT_TARGET);
+  return TB.targetOf((on.find(x => x.id === a5) || on[0])?.id || a5); };
+// While the Gallery is open, the template being tried is shown (and exported) without being saved.
+// 'Changes for the author' left the Gallery (Owner OK 4 Dec, row …8173-be24): a book saved on it shows its last printed look.
+const layoutTarget = rec => { if (GAL.id === rec.id && GAL.try) return GAL.try;
+  let t = savedTarget(rec);
+  if (t === 'changes') t = OLD_TARGETS[rec.layout?.print] || rec.layout?.print;
+  return t !== 'changes' && knownTarget(t, rec) ? t : firstTarget(); };
+const targetName = (target, rec) => target === 'changes' ? T('targetChanges') : isMine(target) ? mineCopy(rec, target)?.name || T('tplYours')
+  : TB.template(TB.idOf(target))?.name || TB.idOf(target) || target;
 function layoutSettings(rec, target = layoutTarget(rec)) {
-  const baseTarget = target === 'changes' ? 'custom' : target;
-  return Layout.normaliseSettings(rec.book, baseTarget, rec.layout?.settings?.[target]);
+  const id = baseId(rec, target), old = Object.keys(OLD_TARGETS).find(k => OLD_TARGETS[k] === target);
+  let saved = rec.layout?.settings?.[target] || (old && rec.layout?.settings?.[old]?.languages ? { languages: rec.layout.settings[old].languages } : undefined);
+  if (isMine(target)) {                     // the book's copy of her layout, or (trying it, or not copied yet) the layout's own
+    const c = mineCopy(rec, target);
+    if (c) saved = { languages: saved?.languages || (TB.kit() ? TB.startLanguages(c.from, rec.book.languages) : undefined), ...c,
+      look: saved?.from && !(GAL.id === rec.id && GAL.try === target && ML.get(TB.idOf(target))) ? saved.look || {} : c.look };
+  }
+  return Layout.normaliseSettings(rec.book, 'custom', saved || (id && TB.kit() ? { languages: TB.startLanguages(id, rec.book.languages) } : undefined));
 }
 function setLayout(rec, target, settings) {
-  rec.layout = rec.layout || { target: 'a5', settings: {} };
-  rec.layout.target = target;
-  if (target !== 'changes') rec.layout.print = target;          // the last printed look, carried in the changes file
+  rec.layout = rec.layout || { target: DEFAULT_TARGET, settings: {} };
+  if (!(GAL.id === rec.id && GAL.try === target)) {        // a template only tried in the Gallery is not picked yet
+    rec.layout.target = target;
+    if (target !== 'changes') rec.layout.print = target;   // the last printed look, carried in the changes file
+  }
   rec.layout.settings = { ...(rec.layout.settings || {}), ...(settings ? { [target]: settings } : {}) };
   queueSave();
 }
-function patchLayout(rec, patch) {
-  const target = layoutTarget(rec), next = Layout.normaliseSettings(rec.book, target === 'changes' ? 'custom' : target,
-    Layout.mergePatch(layoutSettings(rec, target), patch));
-  setLayout(rec, target, next); render();
-}
 function layoutData(rec) {
-  const settings = layoutSettings(rec);
+  const settings = layoutSettings(rec), target = layoutTarget(rec);
   const story = rec.story.map(s => ({ number: s.number,
     title: Object.fromEntries(rec.book.languages.map(l => [l, Work.value(rec, s.number, 'title', l)])),
     text: Object.fromEntries(rec.book.languages.map(l => [l, Work.value(rec, s.number, 'text', l)])) }));
   const languageMeta = Object.fromEntries(rec.book.languages.map(l => [l, langName(l, rec.book.languageNames)]));
+  if (TB.idOf(target)) return layoutFormat(rec, target) === 'epub' ? epubData(rec, target) : templateData(rec, target, settings, story, languageMeta);
   return Layout.buildLayout({ book: rec.book, story, settings, urls: S.mine?.urls || {}, languageMeta });
 }
-// The look last picked for print, sent with the changes file (docs/book-file-format.md §2 "layout"; the author may ignore it).
-function layoutChoice(rec) {
-  const target = rec.layout?.print || (layoutTarget(rec) !== 'changes' ? layoutTarget(rec) : null);
-  return target ? { target, settings: layoutSettings(rec, target) } : undefined;
+// Format = EPUB (Owner 4 Dec, row …8157): the layout makes the Apple Books file (epub.js) in place of a PDF. The Preview
+// shows the file's own screens: its markup and stylesheet at the size the pages were measured to fit (once per change).
+const layoutFormat = (rec, target = layoutTarget(rec)) => {
+  const id = target !== 'changes' && baseId(rec, target), tpl = id && TB.template(id);
+  return tpl && LS.hasFormat(id) ? LS.formatOf(LS.effective(tpl, layoutSettings(rec, target).look)) : 'pdf';
+};
+const EPV = { key: '', data: null, asked: {} };
+const EPV_CSS = '.bd{flex:none;position:relative;box-shadow:0 1mm 5mm rgba(0,0,0,.22)}.bd.pg{background:#FFFDF8}';
+const epubDiv = body => body.replace(/^<body class="/, '<div class="bd ').replace(/<\/body>$/, '</div>');
+function epubData(rec, target) {
+  const src = laySource(rec, target), urls = S.mine?.urls || {}, heard = VC.takes[rec.id] ? heardTakes(rec.id) : {};
+  const pics = { pages: {} };
+  for (const [which, path] of src.want) {
+    if (!urls[path]) continue;
+    if (which === 'front' || which === 'back') pics[which] = { path: urls[path] }; else pics.pages[which] = { path: urls[path] };
+  }
+  const voiced = hasVoiceIn(heard, src.shown);
+  const key = JSON.stringify([rec.id, target, src.shown, src.story, src.want.map(([w, p]) => [w, urls[p] || '']), voiced,
+    Object.keys(heard).filter(k => heard[k].noTitle === true), S.ui]);
+  if (EPV.key !== key) {
+    const { size, cuts } = abMeasure(src.story, src.shown, pics, heard);
+    const o = { title: titleOf(rec.book.titles, rec.book.languages, src.shown[0]), lang: src.shown[0], play: voiced ? T('abPlay') : '' };
+    const pages = Epub.sheets(src.story, src.shown, pics, cuts, heard).map((sh, i) => ({ kind: sh.kind, no: i + 1,
+      spread: sh.kind === 'cover' ? 0 : sh.kind === 'back' ? -1 : src.story[sh.n - 1].number, html: epubDiv(Epub.bodyHtml(sh, o)) }));
+    const css = Epub.css(size).replace(/html, body \{/, '.bd {').replace(/\nbody \{/, '\n.bd {') + EPV_CSS;
+    Object.assign(EPV, { key, data: { widthMm: Epub.W * 25.4 / 96, heightMm: Epub.H * 25.4 / 96, single: true, size, pages, sheets: null, css, missingTitles: [] } });
+  }
+  return EPV.data;
 }
-const pdfName = (rec, target) => fileName(rec).replace(/\.changes\.json$/, '') + ` - ${targetName(target).replace(/[\\/:*?"<>|]+/g, ' ').trim()}.pdf`;
+// A template layout is made in the background (pictures decoded and prepared, text measured): the last one is kept,
+// and until it is ready the Layout tab shows a waiting note in its place ({pending}), or {error} when it failed.
+const TPL = { key: '', data: null, error: null, busy: null };
+// The child's name on the front cover (Owner 4 Dec, row …813e): she types it herself, on the Book layout and her own layouts.
+// One name per book (not part of a layout she saves, nor of the changes file).
+const kidOn = (rec, target) => target !== 'changes' && (isMine(target) || baseId(rec, target) === 'book');
+const kidName = (rec, target) => kidOn(rec, target) ? String(rec.layout?.childName || '').trim().slice(0, 40) : '';
+function templateData(rec, target, settings, story, languageMeta) {
+  const urls = S.mine?.urls || {};
+  const childName = kidName(rec, target);
+  const key = JSON.stringify([rec.id, target, settings.languages, settings.look || null, story, Object.keys(urls).length, childName]);
+  if (TPL.key === key && TPL.data) return TPL.data;
+  if (TPL.key !== key) {
+    Object.assign(TPL, { key, data: null, error: null });
+    TPL.busy = TB.buildTemplate({ book: rec.book, story, languages: settings.languages, look: settings.look || null, templateId: baseId(rec, target), urls, languageMeta, bookKey: rec.id, childName })
+      .then(d => { if (TPL.key === key) { TPL.data = d; render(); } return d; },
+        e => { console.warn('template layout failed', e); if (TPL.key === key) { TPL.error = e; render(); } throw e; });
+    TPL.busy.catch(() => {});
+  }
+  return { pending: !TPL.error, error: !!TPL.error, widthMm: 210, heightMm: 297, pages: [], sheets: null, css: '', missingTitles: [] };
+}
+// The look last picked for print, sent with the changes file (docs/book-file-format.md §2 "layout"; the author may ignore it).
+// An eBooks template is written as target "template" + its id; an older "tv" / "a5" / "custom" pick, as its template.
+function layoutChoice(rec) {
+  const saved = savedTarget(rec);
+  const target = OLD_TARGETS[rec.layout?.print] || rec.layout?.print || (saved && saved !== 'changes' ? saved : null);
+  const id = baseId(rec, target);         // one of her layouts reaches the author as the template it came from
+  const st = id ? layoutSettings(rec, target) : null;
+  return id ? { target: 'template', template: id, settings: { languages: st.languages, ...(st.look || {}) } } : undefined;
+}
+const pdfName = (rec, target) => fileName(rec).replace(/\.changes\.json$/, '') + ` - ${targetName(target, rec).replace(/[\\/:*?"<>|]+/g, ' ').trim()}.pdf`;
 async function exportPdf(rec) {
   if (S.exporting) return;
-  const target = layoutTarget(rec), data = layoutData(rec);
+  const target = layoutTarget(rec);
   S.exporting = true; render();
-  try { await makeAndSavePdf(rec.book, data, pdfName(rec, target)); }
-  finally { S.exporting = false; render(); }
+  try {
+    let data = layoutData(rec);
+    if (data.pending) data = await TPL.busy.catch(() => null);
+    if (!data || data.error) { toast(T('pdfFail')); return; }
+    await makeAndSavePdf(rec.book, data, pdfName(rec, target));
+  } finally { S.exporting = false; render(); }
 }
 // Make the PDF and save it (or ask, on iOS Safari); errors become a toast. Shared by My workshop and the Library.
 async function makeAndSavePdf(book, data, name) {
@@ -1420,72 +1591,221 @@ async function libPdf(id) {
     const B = S.books[id];
     if (!B?.book) { toast(T('pdfFail')); return; }
     const { book, story, dir } = B;
-    const target = Layout.TARGETS.some(([k]) => k === entry.layout) ? entry.layout : 'a5';
-    const settings = Layout.normaliseSettings(book, target, { languages: Read.shownLangs(book.languages, { preset: entry.story, ui: S.ui }) });
+    // The creator's preset "a5" / "tv" prints in eBooks' template of that name (row …811b).
+    const target = OLD_TARGETS[entry.layout] || (TB.TARGET.test(entry.layout || '') ? entry.layout : DEFAULT_TARGET);
+    const settings = Layout.normaliseSettings(book, 'custom', { languages: Read.shownLangs(book.languages, { preset: entry.story, ui: S.ui }) });
     const urls = Object.fromEntries(Shelf.picturePaths(book).map(p => [p, dir + p]));
     const languageMeta = Object.fromEntries(book.languages.map(l => [l, langName(l, book.languageNames)]));
-    const data = Layout.buildLayout({ book, story, settings, urls, languageMeta });
+    const lines = story.map(s => ({ number: s.number, title: s.title || {}, text: s.text || {} }));
+    const data = await TB.buildTemplate({ book, story: lines, languages: settings.languages, templateId: TB.idOf(target), urls, languageMeta, bookKey: 'lib:' + id });
     const name = `${titleOf(book.titles, book.languages, S.ui).replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'book'} - ${targetName(target)}.pdf`;
     await makeAndSavePdf(book, data, name);
+  } catch (e) {                                              // the book or its template could not be read: say so, never stop silently
+    window.bePdf = { error: e?.code || String(e) };
+    console.warn('Library PDF failed', e);
+    toast(T('pdfFail'));
   } finally { S.libPdf = null; render(); }
 }
 const layRow = (label, control) => `<div class="sl">${esc(label)}</div><div class="sc">${control}</div>`;
-function laySeg(options, current, aria) {
-  return `<span class="seg" role="group" aria-label="${esc(aria)}">${options.map(([key, label, patch]) =>
-    `<button aria-pressed="${key === current}" data-act="lay-pick" data-patch="${esc(JSON.stringify(patch))}">${esc(label)}</button>`).join('')}</span>`;
-}
-const sizeSlider = (key, value) => { const pc = Math.round((value ?? 1) * 100);
-  return `<span class="psize"><input type="range" min="50" max="100" step="1" value="${pc}" data-lay-size="${key}" aria-label="${esc(T(key === 'book' ? 'pictureSize' : 'scenePictureSize', { n: key }))}"><output>${pc}%</output></span>`; };
 
+// Layout settings for an eBooks template: eBooks' panel (layout-settings.js); her changes stay with this book.
+const LSUI = { dd: '', fcOwn: '', name: '' };
+function setLook(rec, patch) {
+  const target = layoutTarget(rec), st = layoutSettings(rec, target);
+  st.look = LS.withPatch(st.look, patch);
+  setLayout(rec, target, st); render();
+}
 function layoutSettingsPanel(rec, target, st) {
   if (target === 'changes') return '';
-  const show = target === 'tv' ? ['languages', 'language_pages', 'body', 'main', 'covers']
-    : target === 'a5' ? ['languages', 'language_pages', 'body', 'main', 'small', 'covers']
-    : ['page', 'arrangement', 'languages', 'language_pages', 'body', 'main', 'small', 'covers'];
-  const rows = [], langs = st.languages, n = langs.length, max = target === 'a5' ? 3 : Infinity;
-  if (show.includes('page')) {
-    const choices = st.arrangement === 'booklet' ? Layout.SHEET_CHOICES : Layout.PAGE_CHOICES;
-    rows.push(layRow(T('paperSize'), `<select class="box" data-lay-page>${choices.map(([k, label, w, h]) =>
-      `<option value="${w},${h}" ${w === st.page.w && h === st.page.h ? 'selected' : ''}>${esc(T('page_' + k) === 'page_' + k ? label : T('page_' + k))}${st.arrangement === 'booklet' ? ` (${esc(T('folded'))})` : ''}</option>`).join('')}</select>`));
+  const id = baseId(rec, target), tpl = id && TB.template(id);
+  if (tpl && LS.options()) {
+    const base = TB.kit().base;
+    return LS.panel({ tplId: id, tpl, head: nameRow(rec, target), look: st.look || {}, on: st.languages, ui: { dd: LSUI.dd, fcOwn: LSUI.fcOwn === target },
+      kid: kidOn(rec, target) ? { name: rec.layout?.childName || '' } : null,
+      langs: rec.book.languages.map(code => ({ code, label: langName(code, rec.book.languageNames) })),
+      has: LS.hasPictures(Object.keys(TB.artPaths(rec.book, rec.story))), base: base.colours || {}, bodyPt: base.sizes_pt?.body, T });
   }
-  if (show.includes('arrangement')) {
-    const key = st.arrangement === 'one_page' ? `one_page_${st.picture_width}` : st.arrangement;
-    const options = [['facing', 'arrFacing'], ['picture_page', 'arrPicture'], ['one_page_half', 'arrHalf'], ['one_page_fit', 'arrFull'], ['booklet', 'arrBooklet']];
-    rows.push(layRow(T('pageLayout'), `<select class="box" data-lay-arr>${options.map(([k, label]) => `<option value="${k}" ${k === key ? 'selected' : ''}>${esc(T(label))}</option>`).join('')}</select>`));
-  }
-  rows.push(layRow(T('languages'), `<span class="lchips">${rec.book.languages.map(l => { const on = langs.includes(l);
-    return `<button class="tchip" aria-pressed="${on}" data-act="lay-lang" data-code="${esc(l)}" ${!on && n >= max ? `disabled title="${esc(T('upToN', { n: max }))}"` : ''}>${on ? '✓ ' : ''}${esc(langName(l, rec.book.languageNames))}</button>`; }).join('')}</span>`));
-  if (show.includes('language_pages') && n > 1) rows.push(layRow(T('languagesPage'), laySeg([
-    ['together', T('sideBySide'), { language_pages: 'together' }],
-    ['separate', target === 'tv' ? T('oneSlide') : T('onePage'), { language_pages: 'separate' }],
-  ], st.language_pages, T('languagesPage'))));
-  rows.push(layRow(T('textSize'), `<select class="box narrow" data-lay-body>${Layout.BODY_SIZES.map(x => `<option value="${x}" ${x === st.body_pt ? 'selected' : ''}>${x} pt</option>`).join('')}</select>`));
-  const mainOptions = [];
-  if (rec.book.pictures?.colour) mainOptions.push(['colour', T('colour'), { pictures: { main: 'colour' } }]);
-  if (rec.book.pictures?.colouring) mainOptions.push(['colouring', T('colouring'), { pictures: { main: 'colouring' } }]);
-  mainOptions.push(['none', T('none'), { pictures: { main: 'none' } }]);
-  let pictureControl = laySeg(mainOptions, st.pictures.main, T('pictures'));
-  if (show.includes('small') && rec.book.pictures?.small) pictureControl += `<span class="sub">${esc(T('small'))} ${laySeg([
-    ['small', T('on'), { pictures: { small: 'small' } }], ['none', T('off'), { pictures: { small: 'none' } }],
-  ], st.pictures.small, T('smallPictures'))}</span>`;
-  rows.push(layRow(T('pictures'), pictureControl));
-  if (st.arrangement === 'one_page' && st.pictures.main !== 'none') {
-    const own = Object.keys(st.picture_sizes || {}).length;
-    rows.push(layRow(T('pictureSize'), `${sizeSlider('book', st.picture_size)}${own ? `<span class="sub tiny muted">${esc(T('ownSizes', { n: own }))} <button class="linkbtn" data-act="lay-pick" data-patch="${esc(JSON.stringify({ picture_sizes: null }))}">${esc(T('useAll'))}</button></span>` : ''}`));
-  }
-  const covers = [];
-  for (const which of ['front', 'back']) {
-    const hasLine = !!rec.book.pictures?.lineart?.[which];
-    const label = T(which === 'front' ? 'front' : 'back');
-    const control = hasLine ? laySeg([['colour', T('colour'), { covers: { [which]: 'colour' } }], ['line', T('lineArt'), { covers: { [which]: 'line' } }]], st.covers[which], label) : `<span>${esc(T('colour'))}</span>`;
-    covers.push(`<span class="sub">${esc(label)} ${control}</span>`);
-  }
-  rows.push(layRow(T('covers'), covers.join('')));
-  return `<div class="setpanel"><div class="seth">${esc(T('layoutSettings'))}</div><div class="setgrid">${rows.join('')}</div></div>`;
+  const langs = st.languages;               // a template sets the look; the reader picks the languages
+  return `<div class="setpanel"><div class="seth">${esc(T('layoutSettings'))}</div><div class="setgrid">${layRow(T('languages'), `<span class="lchips">${rec.book.languages.map(l => { const on = langs.includes(l);
+    return `<button class="tchip" aria-pressed="${on}" data-act="lay-lang" data-code="${esc(l)}">${on ? '✓ ' : ''}${esc(langName(l, rec.book.languageNames))}</button>`; }).join('')}</span>`)}</div></div>`;
 }
 
-function layoutNote(target) {
-  return target === 'tv' ? T('noteTv') : target === 'a5' ? T('noteA5') : target === 'changes' ? T('noteChanges') : T('noteCustom');
+// Name + Save (eBooks' tplRow): an empty name saves under the shown one. A name of one of hers asks "Replace it?"; any
+// other name in use (a built-in's) saves as "name_1"… Hers also show Rename… and Delete. Saved, this book uses it.
+function nameRow(rec, target) {
+  const mine = isMine(target) && !!ML.get(TB.idOf(target));
+  const out = ML.signedOut() && ML.count() ? `<span class="tiny muted lsnote">${esc(T('mkKeptDevice'))} <a href="/signin/?next=${encodeURIComponent(location.pathname + location.hash)}">${esc(T('mkSignIn'))}</a></span>` : '';
+  return `<div class="tplrow"><input class="box" id="tpl-name" value="${esc(LSUI.name)}" placeholder="${esc(targetName(target, rec))}" maxlength="${ML.NAME_MAX}" aria-label="${esc(T('lsNameL'))}" title="${esc(T('lsNameL'))}"><button class="btn small primary" data-act="ls-save">${esc(T('lsSave'))}</button>${mine
+    ? `<button class="btn small" data-act="ls-rename">${esc(T('lsRename'))}</button><button class="btn small quiet danger" data-act="ls-delete">${esc(T('lsDelete'))}</button>` : ''}</div>${out}`;
+}
+async function mineSave(rec) {
+  const target = layoutTarget(rec), st = layoutSettings(rec, target), from = baseId(rec, target);
+  if (!from) return;
+  let name = ML.cleanName(LSUI.name) || ML.cleanName(targetName(target, rec));
+  const cards = galleryCards(rec), taken = n => cards.find(c => c[1].toLocaleLowerCase(S.ui) === n.toLocaleLowerCase(S.ui));
+  const { picture_sizes: ownSizes, ...look } = st.look || {};      // a spread's own size is this book's, not the layout's
+  const same = taken(name);
+  let lay;
+  try {
+    if (same && isMine(same[0]) && ML.get(TB.idOf(same[0])) && confirm(T('lsReplaceQ', { name: same[1] }))) {
+      lay = await ML.replace(TB.idOf(same[0]), { from, look }); toast(T('lsReplacedT', { name: lay.name }));
+    } else {
+      if (same) name = ML.freeName(name, taken);
+      lay = await ML.add({ name, from, look }); toast(T('lsSavedT', { name }));
+    }
+  } catch (e) { if (e.code === 'full') { toast(T('lsFullT', { max: ML.MAX })); return; } throw e; }
+  galleryClose(); LSUI.name = '';
+  setLayout(rec, TB.targetOf(lay.id), { ...st, from: lay.from, name: lay.name, look: ownSizes ? { ...lay.look, picture_sizes: ownSizes } : lay.look });
+  render();
+}
+async function mineRename(rec) {
+  const target = layoutTarget(rec), lay = ML.get(TB.idOf(target));
+  if (!lay) return;
+  const name = ML.cleanName(prompt(T('lsRenameQ'), lay.name));
+  if (!name || name === lay.name) return;
+  await ML.rename(lay.id, name);
+  const st = layoutSettings(rec, target);
+  setLayout(rec, target, { ...st, name }); toast(T('lsRenamedT', { name })); render();
+}
+// Deleted: this book goes back to the template the layout came from, with the same settings (books keep what they have).
+async function mineDelete(rec) {
+  const target = layoutTarget(rec), lay = ML.get(TB.idOf(target));
+  if (!lay || !confirm(T('lsDeleteQ', { name: lay.name }))) return;
+  const st = layoutSettings(rec, target), back = TB.targetOf(lay.from);
+  await ML.remove(lay.id);
+  galleryClose();
+  const { from, name, ...keep } = st;
+  setLayout(rec, back, keep); toast(T('lsDeletedT', { name: lay.name })); render();
+}
+
+function layoutNote(target, rec) {
+  if (target !== 'changes' && layoutFormat(rec, target) === 'epub') return T('noteEpub', { name: targetName(target, rec) });
+  return target === 'changes' ? T('noteChanges') : T('noteTemplate', { name: targetName(target, rec) });
+}
+
+// The template line + Gallery with Select (row …811b), as in eBooks' Layout tab (v2.48.0): the line shows the template in use;
+// tapping it opens the Gallery; a tile tapped is tried in the Preview below; Select (or a double tap) picks it; ✕ puts the
+// pick back. Find, filters and sort show once the Gallery holds more than GALLERY_TOOLS_AT tiles.
+const GAL = { id: '', try: '', q: '', kind: 'all', sort: '', lastK: '', lastAt: 0 };
+const GALLERY_TOOLS_AT = 8;
+const GAL_KINDS = [['all', 'tplAll'], ['built', 'tplBuilt'], ['series', 'tplSeries'], ['mine', 'tplYours']];
+const galKind = id => /^sr-/.test(id) ? 'series' : /^my-/.test(id) ? 'mine' : 'built';
+const GAL_TAG = { series: 'tplSeries', mine: 'tplYours', built: 'tplBuilt' };
+// [target, name, tag]: Changes for the author first (always shown, like eBooks' first tile), then the templates on offer.
+// A pick that is no longer on offer (or the kit still loading) stays in the list.
+function galleryCards(rec) {
+  // Built-ins first, then hers (eBooks: "Yours" after the built-ins).
+  const list = tplOffered().map(x => [TB.targetOf(x.id), x.name || x.id, T(GAL_TAG[galKind(x.id)])])
+    .concat(ML.list().filter(x => TB.template(x.from)).map(x => [TB.targetOf(x.id), x.name, T('tplYours')]));
+  for (const t of [savedTarget(rec), layoutTarget(rec)]) if (TB.idOf(t) && knownTarget(t, rec) && !list.some(([k]) => k === t)) list.unshift([t, targetName(t, rec), T(GAL_TAG[galKind(TB.idOf(t))])]);
+  return list;
+}
+// eBooks' 'Create new layout' tile (its ownTile), the Gallery's first: it opens Make a book (Owner OK 4 Dec, row …8173-be24).
+function newTile() {
+  const fr = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="#FFFFFF" stroke="#2F6B5E" stroke-width="1" stroke-dasharray="3 2"/>`;
+  const plus = (x, y) => `<circle cx="${x}" cy="${y}" r="6" fill="#2F6B5E"/><path d="M${x - 3} ${y}h6M${x} ${y - 3}v6" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>`;
+  const lines = (x, y, w) => [0, 1, 2].map(i => `<rect x="${x}" y="${y + i * 6}" width="${w * (i === 2 ? .6 : 1)}" height="2.4" rx="1" fill="#9C948A"/>`).join('');
+  const svg = `<svg class="tplthumb own" viewBox="0 0 160 100" aria-hidden="true" focusable="false"><rect x="13" y="12" width="136" height="80" rx="3" fill="#000" opacity=".1"/>
+    <rect x="12" y="10" width="68" height="80" rx="2" fill="#FFFDF8"/><rect x="80" y="10" width="68" height="80" rx="2" fill="#FFFDF8"/>
+    ${fr(18, 16, 56, 44)}${plus(46, 38)}${fr(20, 66, 52, 18)}${lines(24, 70, 44)}${fr(86, 16, 26, 30)}${plus(99, 31)}${fr(116, 16, 26, 30)}${plus(129, 31)}${fr(88, 52, 52, 32)}${lines(92, 58, 44)}</svg>`;
+  return `<button class="tplcard pic tplown" aria-pressed="false" data-act="mk-start" aria-label="${esc(T('galNew'))}: ${esc(T('galNewS'))}">${svg}<span class="ownw"><b>${esc(T('galNew'))}</b><span class="ownsub">${esc(T('galNewS'))}</span><span class="tiny">${esc(T('galNewD'))}</span></span></button>`;
+}
+function templateLine(rec, target) {
+  const open = GAL.id === rec.id, cur = galleryCards(rec).find(c => c[0] === target) || [target, targetName(target, rec), ''];
+  return `<div class="tplnow"><button class="tplpick" data-act="${open ? 'tpl-close' : 'tpl-gallery'}" data-k="${esc(target)}" aria-expanded="${open}" aria-controls="tpl-gallery"
+      aria-label="${esc(T('tplLab'))}: ${esc(cur[1])}. ${esc(T(open ? 'tplCloseG' : 'tplOpenG'))}"><span class="tplname"><span class="tiny tpllab" id="tpl-h">${esc(T('tplLab'))}</span><b>${esc(cur[1])}</b>${cur[2] ? `<span class="tiny muted">${esc(cur[2])}</span>` : ''}</span><span class="ddcar" aria-hidden="true">${open ? '▴' : '▾'}</span></button>
+    ${open ? `<span class="tplbtns"><button class="btn primary" data-act="tpl-select">${esc(T('tplSelect'))}</button></span>` : ''}</div>`;
+}
+function galleryView(rec, target) {
+  if (GAL.id !== rec.id) return '';
+  const all = galleryCards(rec), tools = all.length > GALLERY_TOOLS_AT, q = GAL.q.trim().toLocaleLowerCase(S.ui);
+  let shown = all;
+  if (tools) {                             // Create new layout stays the first tile: sort and filter never move or hide it
+    shown = all.filter(([k, name]) => (GAL.kind === 'all' || galKind(TB.idOf(k)) === GAL.kind) && (!q || name.toLocaleLowerCase(S.ui).includes(q)));
+    if (GAL.sort === 'az') shown = [...shown].sort((a, b) => a[1].localeCompare(b[1], S.ui));
+  }
+  const art = galleryArt(rec);
+  const cards = newTile() + shown.map(([k, name, tag]) => `<button class="tplcard pic" aria-pressed="${k === target}" data-act="xt-pick" data-k="${esc(k)}">${tplThumb(k, art, rec)}<b>${esc(name)}</b><span class="tiny">${esc(tag)}</span></button>`).join('');
+  const find = tools ? `<div class="tplfind" role="group" aria-label="${esc(T('tplTools'))}">
+      <input class="box" type="search" id="tpl-q" placeholder="${esc(T('tplFind'))}" aria-label="${esc(T('tplFind'))}" value="${esc(GAL.q)}">
+      <div class="pills" role="group" aria-label="${esc(T('tplShow'))}">${GAL_KINDS.map(([k, l]) => `<button class="pill" aria-pressed="${GAL.kind === k}" data-act="tpl-kind" data-k="${k}">${esc(T(l))}</button>`).join('')}</div>
+      <label class="tiny muted tplsort">${esc(T('tplSort'))} <select class="box" id="tpl-sort"><option value=""${GAL.sort ? '' : ' selected'}>${esc(T('tplSortBuilt'))}</option><option value="az"${GAL.sort === 'az' ? ' selected' : ''}>${esc(T('tplSortAz'))}</option></select></label></div>` : '';
+  return `<div class="tplgallery" id="tpl-gallery"><button class="tplx" data-act="tpl-close" aria-label="${esc(T('tplCloseG'))}">✕</button><div class="tiny muted tplhint">${esc(T('tplHint'))}</div>${find}
+    <div class="tplcards" role="group" aria-labelledby="tpl-h">${shown.length || !tools ? cards : cards + `<div class="tiny muted">${esc(T('tplNone'))}</div>`}</div></div>`;
+}
+function galleryClose() { Object.assign(GAL, { id: '', try: '', lastK: '' }); }
+function gallerySelect(rec) {
+  const target = layoutTarget(rec), st = layoutSettings(rec, target);   // read while trying: one of hers comes as saved now
+  galleryClose();
+  setLayout(rec, target, st); render();
+}
+function galleryClick(rec, a, k) {
+  if (a === 'tpl-gallery') { Object.assign(GAL, { id: rec.id, try: '', lastK: '' }); render(); return true; }
+  if (a === 'tpl-close') { galleryClose(); render(); return true; }
+  if (a === 'tpl-select') { gallerySelect(rec); return true; }
+  if (a === 'tpl-kind') { GAL.kind = GAL_KINDS.some(([x]) => x === k) ? k : 'all'; render(); return true; }
+  if (a === 'xt-pick' && GAL.id === rec.id && knownTarget(k, rec)) {
+    // A second tap on the same tile soon after = Select (our own timer: the first tap re-draws the tile, so dblclick may be lost).
+    // The window starts when the first tap's work is done: trying a template can keep the page busy for a second or more
+    // (the Preview is laid out), and a second tap made meanwhile only arrives after it.
+    // So a second tap on that tile counts while its layout is still being made, and for 500 ms after it shows.
+    const twice = GAL.lastK === k && (GAL.making || Date.now() - GAL.lastAt < 500);
+    Object.assign(GAL, { try: k, lastK: k, making: false });
+    if (twice) { gallerySelect(rec); return true; }
+    render(); GAL.lastAt = Date.now();
+    const made = !TPL.data && !TPL.error && TPL.busy;
+    if (made) {
+      GAL.making = true;
+      made.catch(() => {}).finally(() => { if (GAL.lastK === k && GAL.making) Object.assign(GAL, { making: false, lastAt: Date.now() }); });
+    }
+    return true;
+  }
+  return false;
+}
+// The picture in every tile: this book's first scene picture (else its cover), drawn into the template's shape.
+function galleryArt(rec) {
+  const paths = TB.artPaths(rec.book, rec.story), urls = S.mine?.urls || {};
+  const path = paths['spread-01'] || paths.cover;
+  return path ? urls[path] || '' : '';
+}
+// A small open-book drawing of a template (eBooks' bookThumb, 3 Dec): the page shape, where the picture and the text sit,
+// colour or colouring picture, with this book's own picture in the frame. One SVG, no extra request per tile.
+let THUMB_N = 0;
+function tplThumb(target, art, rec) {
+  const W = 160, H = 100, n = ++THUMB_N, svg = body => `<svg class="tplthumb" viewBox="0 0 ${W} ${H}" aria-hidden="true" focusable="false">${body}</svg>`;
+  if (target === 'changes') {               // a sheet of changes with a pencil mark: the file that goes back to the author
+    const rows = [0, 1, 2, 3, 4].map(i => `<rect x="58" y="${26 + i * 10}" width="${i === 4 ? 26 : 44}" height="3" rx="1.2" fill="${i === 1 || i === 3 ? '#2F6B5E' : '#9C948A'}"/>`).join('');
+    return svg(`<rect x="51" y="13" width="60" height="80" rx="3" fill="#000" opacity=".1"/><rect x="50" y="10" width="60" height="80" rx="3" fill="#FFFDF8"/>${rows}<path d="M98 66 l14 -14 l5 5 l-14 14 l-7 2z" fill="#E07B39"/>`);
+  }
+  const from = baseId(rec, target), st = isMine(target) ? LS.effective(TB.template(from), mineCopy(rec, target)?.look) : TB.template(from)?.settings || {};
+  const lineArt = st.pictures?.main === 'colouring';
+  const ink = '#' + String(st.parts?.['spread-title']?.colour || '3A3530').replace('#', '');
+  const pic = (x, y, w, h, c = `tc${n}`) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1.5" fill="#E9E2D6"/>${art
+    ? `<image href="${esc(art)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${c})"${lineArt ? ` filter="url(#tl${n})"` : ''}/>`
+    : `<path d="M${x} ${y + h * .78} q${w * .3} ${-h * .3} ${w * .55} ${-h * .08} t${w * .45} ${-h * .12} V${y + h} H${x}Z" fill="#B9CDB1"/>`}`;
+  const lines = (x, y, w, rows) => `<rect x="${x}" y="${y}" width="${w * .62}" height="3.4" rx="1.2" fill="${ink}"/>`
+    + Array.from({ length: rows }, (_, i) => `<rect x="${x}" y="${y + 8 + i * 5.2}" width="${w * (i === rows - 1 ? .55 : .92)}" height="2.2" rx="1" fill="#9C948A"/>`).join('');
+  const clip = (x, y, w, h, id = `tc${n}`) => `<clipPath id="${id}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1.5"/></clipPath>`;
+  const defs = c => `<defs>${c}<filter id="tl${n}"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="linear" slope="2.4" intercept="-.55"/><feFuncG type="linear" slope="2.4" intercept="-.55"/><feFuncB type="linear" slope="2.4" intercept="-.55"/></feComponentTransfer></filter>
+    <linearGradient id="tg${n}" x1="0" x2="1"><stop offset=".82" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".16"/></linearGradient>
+    <linearGradient id="th${n}" x1="1" x2="0"><stop offset=".82" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></linearGradient></defs>`;
+  if (from === 'tv' || st.arrangement === 'one_page' || (LS.hasFormat(from) && LS.formatOf(st) === 'epub')) {   // one widescreen page (an ePUB screen too): picture left, text beside it
+    const x = 10, y = 14, w = 140, h = 78.8;
+    return svg(defs(clip(x, y, w * .58, h)) + `<rect x="${x - 3}" y="${y - 3}" width="${w + 6}" height="${h + 6}" rx="4" fill="#2E2B28"/><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#FFFDF8"/>`
+      + pic(x, y, w * .58, h) + lines(x + w * .63, y + 14, w * .33, 5) + `<rect x="${W / 2 - 14}" y="${y + h + 3}" width="28" height="3" rx="1.5" fill="#2E2B28"/>`);
+  }
+  // An open book: two pages on a soft shadow, the gutter shaded.
+  const pw = st.arrangement === 'facing' || st.arrangement === 'picture_text' ? 58 : 64, ph = Math.min(88, pw * 1.414);
+  const by = (H - ph) / 2 + 2, L = (W - pw * 2) / 2, R = L + pw;
+  const book = `<rect x="${L - 1}" y="${by + 2}" width="${pw * 2 + 2}" height="${ph}" rx="3" fill="#000" opacity=".12"/><rect x="${L}" y="${by}" width="${pw}" height="${ph}" rx="2" fill="#FFFDF8"/><rect x="${R}" y="${by}" width="${pw}" height="${ph}" rx="2" fill="#FFFDF8"/>`;
+  const gutter = `<rect x="${L}" y="${by}" width="${pw}" height="${ph}" fill="url(#tg${n})"/><rect x="${R}" y="${by}" width="${pw}" height="${ph}" fill="url(#th${n})"/>`;
+  if (st.arrangement === 'picture_text') {                    // a picture on every page, the text on it
+    const page = (x, c) => pic(x + 3, by + 3, pw - 6, ph - 6, c) + `<rect x="${x + 6}" y="${by + ph - 26}" width="${pw - 12}" height="19" rx="3" fill="#FFFDF8" opacity=".9"/>${lines(x + 9, by + ph - 23, pw - 18, 2)}`;
+    return svg(defs(clip(L + 3, by + 3, pw - 6, ph - 6) + clip(R + 3, by + 3, pw - 6, ph - 6, `tc${n}r`)) + book + page(L, `tc${n}`) + page(R, `tc${n}r`) + gutter);
+  }
+  const fit = st.picture_width === 'fit' ? 4 : 0;
+  return svg(defs(clip(L + fit, by + fit, pw - fit * 2, ph - fit * 2)) + book + pic(L + fit, by + fit, pw - fit * 2, ph - fit * 2)
+    + lines(R + 7, by + 12, pw - 14, Math.max(3, Math.round(ph / 12))) + gutter);
 }
 function overflowMap() {
   const out = {};
@@ -1496,10 +1816,10 @@ function layoutView(rec) {
   const target = layoutTarget(rec), st = layoutSettings(rec, target), data = layoutData(rec), over = overflowMap();
   const selected = S.layoutScene[rec.id] ?? 0;
   const missing = Object.fromEntries(data.missingTitles.map(x => [x.spread, x.languages]));
-  const options = Layout.TARGETS.map(([k, key]) => `<option value="${k}" ${k === target ? 'selected' : ''}>${esc(T(key))}</option>`).join('');
   const exportLabel = S.exporting ? T('making') : target === 'changes' ? T(rec.sent ? (rec.sent.via === 'inbox' ? 'saveCopy' : 'saveAgain') : 'sendBack') : T('exportA');
-  const card = `<section class="card xcard"><div class="xrow"><label class="xto"><span>${esc(T('exportTo'))}</span><select class="box" id="xt">${options}</select></label>
-    <button class="btn primary" data-act="layout-export" ${S.exporting ? 'disabled aria-busy="true"' : ''}>${esc(exportLabel)}</button></div><div class="xnote" role="note"><span class="xi" aria-hidden="true">i</span><div>${esc(layoutNote(target))}</div></div>
+  const card = `<section class="card xcard"><div class="xline">${templateLine(rec, target)}<div class="xrow">
+    <button class="btn primary" data-act="layout-export" ${S.exporting || data.error ? 'disabled aria-busy="true"' : data.single && !appleDevice() ? 'disabled' : ''}>${esc(exportLabel)}</button></div></div>${galleryView(rec, target)}
+    <div class="xnote" role="note"><span class="xi" aria-hidden="true">i</span><div>${esc(layoutNote(target, rec))}</div></div>
     ${layoutSettingsPanel(rec, target, st)}</section>`;
   const jump = `<div class="side"><div class="eyebrow">${esc(T('jumpTo').toLocaleUpperCase(S.ui))}</div><div class="spreadgrid" id="pv-jump">
     <button class="sq picked ${selected === 0 ? 'on' : ''}" data-act="layout-page" data-k="0" aria-label="${esc(T('cover'))}">C</button>${rec.story.map(s => {
@@ -1513,13 +1833,10 @@ function layoutView(rec) {
     const untitled = (missing[selected] || []).map(l => langName(l, rec.book.languageNames));
     if (names.length) about += `<div class="warn" style="margin-top:12px"><b>${esc(T('pageFull', { n: selected }))}</b><div class="small">${esc(T('pageFullHelp', { languages: names.join(', ') }))}</div></div>`;
     if (untitled.length) about += `<div class="warn" style="margin-top:12px"><b>${esc(T('titleMissing', { n: selected }))}</b><div class="small">${esc(T('titleMissingHelp', { languages: untitled.join(', ') }))}</div></div>`;
-    if (st.arrangement === 'one_page' && st.pictures.main !== 'none') {
-      const own = st.picture_sizes?.[selected];
-      about += `<div class="psrow"><span class="small" style="font-weight:700">${esc(T('scenePictureSize', { n: selected }))}</span>${sizeSlider(selected, own ?? st.picture_size)}
-        ${own != null ? `<button class="linkbtn" data-act="lay-scene-reset" data-k="${selected}">${esc(T('useBookSize'))}</button>` : `<span class="tiny muted">${esc(T('sameBook'))}</span>`}</div>`;
-    }
+    const id = target !== 'changes' && baseId(rec, target), tpl = id && TB.template(id);
+    if (tpl) about += LS.spreadSize(tpl, st.look || {}, selected, T);
   }
-  const pane = `<div class="pane"><div class="row" style="margin-bottom:6px"><b style="font-size:17px">${esc(T('preview'))}</b><span class="tiny muted">· ${esc(targetName(target))}</span><div class="grow"></div><div class="pills" role="group" aria-label="${esc(T('previewSize'))}">${sizes}</div></div>
+  const pane = `<div class="pane"><div class="row" style="margin-bottom:6px"><b style="font-size:17px">${esc(T('preview'))}</b><span class="tiny muted">· ${esc(targetName(target, rec))}</span><div class="grow"></div><div class="pills" role="group" aria-label="${esc(T('previewSize'))}">${sizes}</div></div>
     <div id="pv-slot"></div>${about}</div>`;
   return `${card}<div class="cols">${jump}${pane}</div>`;
 }
@@ -1546,8 +1863,8 @@ function previewMarkup(data) {
 function fitLayoutPreview() {
   const book = PV.host?.shadowRoot.querySelector('.book');
   if (!book || !PV.data) return;
-  const small = S.pvSize === 'small', sheets = !!PV.data.sheets, cols = small ? (sheets ? 2 : 3) : 1;
-  const unit = (sheets ? 2 : 2) * PV.data.widthMm + (sheets ? 0 : 4);
+  const small = S.pvSize === 'small', sheets = !!PV.data.sheets, single = !!PV.data.single, cols = small ? (sheets || single ? 2 : 3) : 1;
+  const unit = single ? PV.data.widthMm : 2 * PV.data.widthMm + (sheets ? 0 : 4);   // an ePUB screen is one wide page, not a pair
   const pairPx = (cols * unit + 12 + (cols - 1) * 9) * 96 / 25.4;
   book.style.setProperty('--cols', cols); book.style.setProperty('--z', Math.max(.05, Math.min(1, (PV.host.clientWidth - 18) / pairPx)).toFixed(4));
   markLayoutPreview();
@@ -1556,13 +1873,15 @@ function markLayoutPreview() {
   const root = PV.host?.shadowRoot, selected = S.mine?.rec ? (S.layoutScene[S.mine.rec.id] ?? 0) : 0;
   if (!root) return;
   root.querySelectorAll('[data-spread]').forEach(el => el.classList.toggle('on', +el.dataset.spread === selected));
-  root.querySelectorAll('.body').forEach(el => el.classList.toggle('over', PV.overflow.some(x => x.spread === +el.dataset.spread && x.lang === el.dataset.lang)));
+  root.querySelectorAll('.body').forEach(el => el.classList.toggle('over', PV.overflow.some(x => x.spread === spreadOf(el) && x.lang === el.dataset.lang)));
 }
+// A text box's scene: its own data-spread (Book Editor's pages) or its page's (template pages).
+const spreadOf = el => +(el.dataset.spread ?? el.closest('[data-spread]')?.dataset.spread);
 function measureLayoutPreview(key) {
   const root = PV.host?.shadowRoot;
   if (!root || PV.key !== key) return;
   const next = [...root.querySelectorAll('.body')].filter(el => el.querySelector('.flow')?.scrollHeight > el.clientHeight + 1)
-    .map(el => ({ spread: +el.dataset.spread, lang: el.dataset.lang }));
+    .map(el => ({ spread: spreadOf(el), lang: el.dataset.lang }));
   const changed = JSON.stringify(next) !== JSON.stringify(PV.overflow);
   PV.overflow = next; markLayoutPreview();
   if (changed) render();
@@ -1570,7 +1889,14 @@ function measureLayoutPreview(key) {
 function mountLayoutPreview() {
   const slot = document.getElementById('pv-slot'), rec = S.mine?.rec;
   if (!slot || !rec || S.route.tab !== 'layout') return;
-  const data = layoutData(rec), target = layoutTarget(rec), key = JSON.stringify([rec.id, target, layoutSettings(rec), rec.edits || []]);
+  if (!ML.ML.loaded && !ML.ML.loading) ML.load().catch(e => console.warn('layouts', e));   // her own layouts, for the Gallery
+  if ((!TB.kit() || !LS.options()) && !PV.kitAsked) { PV.kitAsked = true; Promise.all([TB.loadKit(), LS.loadOptions()]).then(render, e => { PV.kitAsked = false; console.warn('templates kit', e); }); }
+  const data = layoutData(rec), target = layoutTarget(rec);
+  if (data.single && !EPV.asked[rec.id]) {    // an ePUB layout: this book's voice, for the cover's ▶ and the Export sheet
+    EPV.asked[rec.id] = true;
+    Promise.all([loadTakes(rec.id), loadVoices(rec.id)]).then(() => { if (S.mine?.rec === rec && S.route.tab === 'layout') render(); }, () => {});
+  }
+  const key = JSON.stringify([rec.id, target, layoutSettings(rec), rec.edits || [], data.pending ? 'wait' : data.error ? 'error' : data.single ? EPV.key : TB.idOf(target) ? TPL.key : '']);
   if (!PV.host) {
     PV.host = document.createElement('div'); PV.host.className = 'pvhost'; PV.host.attachShadow({ mode: 'open' });
     PV.host.addEventListener('scroll', () => { PV.scroll = PV.host.scrollTop; });
@@ -1581,7 +1907,8 @@ function mountLayoutPreview() {
   slot.appendChild(PV.host); PV.host.scrollTop = PV.scroll;
   if (PV.key !== key) {
     PV.key = key; PV.data = data; PV.overflow = [];
-    PV.host.shadowRoot.innerHTML = `<style>${data.css}\n${PV_CSS}</style>${previewMarkup(data)}`;
+    const msg = data.pending ? T('tplWait') : data.error ? T('tplFail') : '';
+    PV.host.shadowRoot.innerHTML = `<style>${data.css}\n${PV_CSS}</style>${msg ? `<div class="pv-msg" role="status">${esc(msg)}</div>` : previewMarkup(data)}`;
     document.fonts.ready.then(() => requestAnimationFrame(() => { fitLayoutPreview(); measureLayoutPreview(key); }));
   } else { PV.data = data; fitLayoutPreview(); markLayoutPreview(); }
 }
@@ -1802,7 +2129,7 @@ function flushSave() {
   if (!M?.rec || !S.dirty) return;
   S.dirty = false;
   const { id, rec } = M, work = structuredClone({ edits: rec.edits || [], comments: rec.comments || [], note: rec.note || '', sent: rec.sent || null,
-    layout: rec.layout || { target: 'a5', settings: {} } });
+    layout: rec.layout || { target: DEFAULT_TARGET, settings: {} } });
   Shelf.saveWork(id, work).then(changed => {
     const b = S.shelf?.find(x => x.id === id);
     if (b) { Object.assign(b, work, { changed }); delete b.editBy; if (!work.sent) delete b.sent; }
@@ -1831,7 +2158,7 @@ function render() {
   app.classList.toggle('selecting', S.selecting && r.view === 'shelf');
   app.classList.toggle('rdwrap', reading);
   const pgKey = r.view === 'read' ? `${r.id}/${r.at}` : '', pg = pgKey && pgKey === S.pgKey ? app.querySelector('.rd-page') : null, pgTop = pg?.scrollTop;
-  app.innerHTML = (r.view === 'book' || reading ? '' : header()) + main + actBar() + shelfSheet() + sendSheet() + pdfSheet() + nameSheet() + removeSheet() + inviteSheet() + accessSheet() + presetSheet() + bookRemoveSheet() + voiceRemoveSheet() + abSheet() + Make.startSheet() + Make.delSheet() + langSheet();
+  app.innerHTML = (r.view === 'book' || reading ? '' : header()) + main + actBar() + shelfSheet() + sendSheet() + pdfSheet() + nameSheet() + removeSheet() + inviteSheet() + accessSheet() + presetSheet() + bookRemoveSheet() + voiceRemoveSheet() + abSheet() + Make.startSheet() + Make.delSheet() + Make.fileSheet() + langSheet();
   const el = keep && document.getElementById(keep.id);
   if (el) {
     el.focus({ preventScroll: true });
@@ -1846,10 +2173,27 @@ function render() {
     checkFit(); paintLit();
   }
   S.pgKey = pgKey;
+  // Santa's stop: a soft ring on the thing he talks about (row …8115)
+  const gs = r.view === 'library' && app.querySelector('.gd-bub')?.dataset.stop;
+  const ring = { shelf: '.sc-bk, .rd-shelf .rd-open', read: '.rd-keep .rd-big', lang: '[data-act="lang-open"]', more: '.rd-more' }[gs];
+  if (ring) app.querySelector(ring)?.classList.add('gd-ring');
+  guideSay(r.view === 'library' && app.querySelector('.gd-bub [aria-pressed="true"]') && app.querySelector('.gd-bub')?.dataset.say);
   // The Library ⋯ menu: under a narrow cover in the first column the right-anchored menu would run past the left edge, so
   // anchor it left. Done here, not in the click handler, so every re-render with the menu open keeps it (Larry, PR #13).
   const menu = r.view === 'library' && S.rdMenu && app.querySelector('.rd-menu');
   if (menu && menu.getBoundingClientRect().left < 8) menu.classList.add('rd-menu-l');
+}
+// Santa's voice (row …8115, Owner's picks 4 Dec 2026): the clip of the bubble on screen, once; a new bubble, sound off, his seat
+// or another screen stops it. A browser plays sound only after a tap, so the welcome may stay silent; Show me starts him.
+let gdAudio = null;
+function guideSay(key) {
+  const clip = key && S.theme?.voice?.[S.ui]?.[key], id = clip ? `${S.ui}/${key}/${S.guide?.at}` : null;
+  if (id === S.gdSaid) return;
+  S.gdSaid = id;
+  if (gdAudio) { gdAudio.pause(); gdAudio = null; }
+  if (!clip) return;
+  gdAudio = new Audio(S.theme.base + 'voice/' + clip.file);
+  gdAudio.play().catch(() => { /* blocked before the first tap, or no sound here: the bubble still says it */ });
 }
 let toastTimer;
 function toast(m) {
@@ -1894,6 +2238,7 @@ document.addEventListener('click', e => {
     Object.assign(S, { rdMenu: null, rdSizeOpen: false });
     if (!b || b.disabled) return render();
   }
+  if (LSUI.dd && !e.target.closest('.dd')) { LSUI.dd = ''; if (!b || b.disabled) return render(); }
   if (!b && S.route.view === 'read' && !VC.on) { const s = e.target.closest('.rd-s'); if (s) return listenFrom(s.dataset.l, +s.dataset.i); }
   if (!b || b.disabled) return;
   // A tap inside a sheet's card (not on a button) must not close the sheet.
@@ -1916,6 +2261,7 @@ document.addEventListener('click', e => {
   if (a === 'bk-remove-no') { S.bkRemove = null; return render(); }
   if (a === 'bk-remove-yes') return removeBook(S.bkRemove);
   if (a === 'ib-done') return inboxDone(k);
+  if (a === 'tpl-save') return saveTplTicks();
   if (a === 'q-yes') return approveRequest(k);
   if (a === 'q-no') return declineRequest(k);
   if (a === 'join-copy') return copyJoinLink();
@@ -1936,6 +2282,20 @@ document.addEventListener('click', e => {
   if (a === 'rd-menu') {
     S.rdMenu = S.rdMenu === k ? null : k; render();
     return document.querySelector('.rd-menu [role="menuitem"]')?.focus();
+  }
+  // Santa, the guide (row …8115): Show me → the stops → the end; Not now, ✕ and Bye send him to his seat; a tap on him starts again
+  if (a === 'gd-show' || a === 'gd-next' || a === 'gd-start') {
+    S.guide = { at: a === 'gd-start' ? 1 : (S.guide?.at || 0) + 1 }; S.gdFresh = false; render();
+    return document.querySelector('.gd-bub [data-gdf]')?.focus({ preventScroll: true });
+  }
+  if (a === 'gd-snd') {
+    const on = store.get('be.gdsnd') === 'off';
+    store.set('be.gdsnd', on ? 'on' : 'off'); guideSay(null); render();   // off: stops him now; on: this bubble again
+    return document.querySelector('.gd-snd')?.focus({ preventScroll: true });
+  }
+  if (a === 'gd-sit') {
+    S.guide = null; S.gdFresh = true; store.set('be.guide', 'seen'); render(); S.gdFresh = false;
+    return document.querySelector('.sc-gd-sit')?.focus({ preventScroll: true });
   }
   if (a === 'rd-aa') { S.rdSizeOpen = !S.rdSizeOpen; return render(); }
   if (a === 'rd-size') { S.rsize = Math.min(Read.SIZES.length - 1, Math.max(0, S.rsize + (+k))); store.set('be.rsize', String(S.rsize)); return render(); }
@@ -2045,17 +2405,30 @@ function layoutClick(a, k, button) {
     return true;
   }
   if (a === 'pv-size') { S.pvSize = k === 'small' ? 'small' : 'large'; render(); return true; }
-  if (a === 'lay-pick') { try { patchLayout(rec, JSON.parse(button.dataset.patch || '{}')); } catch { /* a malformed UI patch is ignored */ } return true; }
+  if (galleryClick(rec, a, k)) return true;
+  if (a === 'ls-save') { mineSave(rec).catch(e => { console.warn('layout save', e); toast(T('saveFail')); }); return true; }
+  if (a === 'ls-rename') { mineRename(rec).catch(e => console.warn('layout rename', e)); return true; }
+  if (a === 'ls-delete') { mineDelete(rec).catch(e => console.warn('layout delete', e)); return true; }
+  if (a === 'ls-dd') { LSUI.dd = LSUI.dd === button.dataset.id ? '' : button.dataset.id; render(); return true; }
+  if (a === 'ls-own') { Object.assign(LSUI, { fcOwn: layoutTarget(rec), dd: '' }); render(); return true; }
+  if (a === 'ls-pick') {
+    const patch = JSON.parse(button.dataset.patch || '{}');
+    if (!button.dataset.multi) LSUI.dd = '';
+    if (patch.theme !== undefined && !button.closest('#ls-font-list')) LSUI.fcOwn = '';
+    setLook(rec, patch); return true;
+  }
   if (a === 'lay-lang') {
-    const st = layoutSettings(rec), code = button.dataset.code, on = st.languages.includes(code), max = layoutTarget(rec) === 'a5' ? 3 : Infinity;
+    const st = layoutSettings(rec), code = button.dataset.code, on = st.languages.includes(code);
     if (on && st.languages.length === 1) { toast(T('oneLanguage')); return true; }
-    if (!on && st.languages.length >= max) return true;
     st.languages = on ? st.languages.filter(x => x !== code) : [...st.languages, code];
     setLayout(rec, layoutTarget(rec), st); render(); return true;
   }
-  if (a === 'lay-scene-reset') { patchLayout(rec, { picture_sizes: { [k]: null } }); return true; }
   if (a === 'layout-export') {
-    if (layoutTarget(rec) !== 'changes') { exportPdf(rec); return true; }
+    if (layoutTarget(rec) !== 'changes') {
+      if (layoutFormat(rec) !== 'epub') exportPdf(rec);
+      else if (appleDevice()) abMake(rec.id, { lay: true });   // the Apple Books file, through the reader's own sheet
+      return true;
+    }
     if (rec.sent) { storyClick('save-again'); return true; }      // the round is sent: the same file again
     S.sendAsk = 'rewrite'; render(); document.querySelector('[data-act="send-yes"]')?.focus(); return true;
   }
@@ -2211,7 +2584,7 @@ document.addEventListener('submit', e => { if (e.target.id === 'f-pass') { e.pre
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && S.pdfReady) { S.pdfReady = null; return render(); }
   if (e.key === 'Escape' && S.langSheet) { S.langSheet = false; render(); return; }
-  if (e.key === 'Escape' && (Make.state.start || Make.state.del)) { Make.act(Make.state.start ? 'mk-start-close' : 'mk-del-no'); return; }
+  if (e.key === 'Escape' && (Make.state.start || Make.state.del || Make.state.ready)) { Make.act(Make.state.start ? 'mk-start-close' : Make.state.del ? 'mk-del-no' : 'mk-file-close'); return; }
   if (e.key === 'Enter' && e.target.id === 'mk-title') { e.preventDefault(); Make.act('mk-create'); return; }
   if (e.key === 'Escape' && S.avRemove) { S.avRemove = null; return render(); }
   if (e.key === 'Escape' && S.route.view === 'read' && (VC.who || VC.ask)) { VC.who = false; VC.ask = false; return render(); }
@@ -2241,7 +2614,9 @@ window.addEventListener('hashchange', onRoute);
 // Typing in a comment, reply or pop-up box: keep the draft (a re-render puts it back).
 document.addEventListener('input', e => {
   const el = e.target;
-  if (el.matches('[data-lay-size]')) { const out = el.parentElement?.querySelector('output'); if (out) out.textContent = `${el.value}%`; return; }
+  if (el.id === 'tpl-q') { GAL.q = el.value; return render(); }
+  if (el.id === 'tpl-name') { LSUI.name = el.value; return; }
+  if (el.dataset?.lsSize) { const out = el.parentElement.querySelector('output'); if (out) out.textContent = el.value + '%'; return; }
   if (el.id === 'rnote' && S.mine?.rec && !S.mine.rec.sent) { S.mine.rec.note = el.value; queueSave(); return liveCounts(S.mine.rec); }
   if (el.id === 'ced' && S.editC) { S.editC.draft = el.value; return; }
   if (el.id === 'nm' && S.idDraft) { S.idDraft.nick = el.value; return; }
@@ -2251,18 +2626,15 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const rec = S.mine?.rec, el = e.target;
+  if (el.matches('[data-tpl-tick]')) return tplTick(el.value, el.checked);
   if (rec && S.route.tab === 'layout') {
-    if (el.id === 'xt') { const target = Layout.TARGETS.some(([k]) => k === el.value) ? el.value : 'a5'; setLayout(rec, target, layoutSettings(rec, target)); render(); return; }
-    if (el.matches('[data-lay-page]')) { const [w, h] = el.value.split(',').map(Number); patchLayout(rec, { page: { w, h } }); return; }
-    if (el.matches('[data-lay-body]')) { patchLayout(rec, { body_pt: +el.value }); return; }
-    if (el.matches('[data-lay-arr]')) {
-      const v = el.value, one = v.startsWith('one_page_');
-      patchLayout(rec, one ? { arrangement: 'one_page', picture_width: v.slice(9) } : { arrangement: v }); return;
-    }
-    if (el.matches('[data-lay-size]')) {
-      const key = el.dataset.laySize, value = +el.value / 100;
-      patchLayout(rec, key === 'book' ? { picture_size: value } : { picture_sizes: { [key]: value } }); return;
-    }
+    if (el.id === 'tpl-sort') { GAL.sort = el.value === 'az' ? 'az' : ''; render(); return; }
+    if (el.dataset.lsSet === 'body_pt') return setLook(rec, { body_pt: +el.value });
+    if (el.id === 'ls-kid') { rec.layout = rec.layout || { target: DEFAULT_TARGET, settings: {} };
+      rec.layout.childName = el.value.trim().slice(0, 40); queueSave(); render(); return; }
+    if (el.dataset.lsTheme) return setLook(rec, { theme: { [el.dataset.lsTheme]: el.value.replace('#', '').toUpperCase() } });
+    if (el.dataset.lsSize) { const v = Math.max(50, Math.min(100, +el.value)) / 100, k = el.dataset.lsSize;
+      return setLook(rec, k === 'book' ? { picture_size: v } : { picture_sizes: { [String(parseInt(k, 10))]: v } }); }
   }
   if (el.id === 'bkfile') { const f = el.files?.[0]; el.value = ''; return uploadBook(f); }
   if (e.target.id === 'home-sort') { S.home.sort = e.target.value; store.set('be.home', JSON.stringify(S.home)); render(); return document.getElementById('home-sort')?.focus(); }
@@ -2298,7 +2670,8 @@ async function loadMe() {
 }
 
 S.route = parseRoute();
-Make.init({ S, T, esc, render, go, header, toast, makeAndSavePdf, langName: c => langName(c), UI });
+Make.init({ S, T, esc, render, go, header, toast, makeAndSavePdf, saveFile, langName: c => langName(c), UI });
+ML.init(() => render(), () => toast(T('lsFullSyncT', { max: ML.MAX })));
 render();
 loadMe();
 loadShelf();

@@ -68,3 +68,42 @@ export function prunePlan(objects, vid, id, book) {
   return { drop: gone.map(o => o.key), freed: gone.reduce((s, o) => s + (o.size || 0), 0), missing: [...used].filter(n => !have.has(n)) };
 }
 const time = d => { const t = d instanceof Date ? d.getTime() : Date.parse(d || ''); return Number.isFinite(t) ? t : 0; };
+
+// ---- Her own layouts (v0.17.0 B10, row …81ac slice 2; DESIGN.md §6.3–6.5) ----
+//   own/<vid>/layouts.json   { layouts: [{ id: "my-xxxxxx", name, from: <eBooks template id>, look: {…}, changed }] }
+// A layout is her changes (look) over one of eBooks' templates (from), saved under a name. A deleted one stays as a dated
+// mark ({ id, changed, deleted: true }) so another device that still has it drops it too; marks older than MARK_DAYS go.
+// Every device sends its whole list; the account keeps, per layout, the copy changed last (mergeLayouts).
+export const MAX_LAYOUTS = 100, MAX_LAYOUTS_JSON = 256 * 1024, LAYOUT_NAME_MAX = 40, MARK_DAYS = 180;
+export const MY_ID_RE = /^my-[a-z0-9]{6}$/;
+const FROM_RE = /^[a-z0-9-]{1,40}$/;
+export const layoutsKey = vid => `own/${vid}/layouts.json`;
+const badLayouts = () => { throw Object.assign(new Error('bad-layouts'), { status: 400 }); };
+
+/** One layout as sent, checked; a wrong one makes the whole list wrong (the device sends what it made). */
+export function cleanLayout(x) {
+  if (!x || typeof x !== 'object' || Array.isArray(x) || !MY_ID_RE.test(x.id || '') || !DATE_RE.test(x.changed || '')) badLayouts();
+  if (x.deleted === true) return { id: x.id, changed: x.changed, deleted: true };
+  const name = typeof x.name === 'string' ? x.name.trim() : '';
+  if (!name || [...name].length > LAYOUT_NAME_MAX || !FROM_RE.test(x.from || '')) badLayouts();
+  if (!x.look || typeof x.look !== 'object' || Array.isArray(x.look)) badLayouts();
+  return { id: x.id, name, from: x.from, look: x.look, changed: x.changed };
+}
+/** The body of PUT /api/own/layouts: { layouts: [...] }, at most MAX_LAYOUTS_JSON bytes. */
+export function cleanLayouts(text) {
+  if (typeof text !== 'string' || new TextEncoder().encode(text).length > MAX_LAYOUTS_JSON) throw Object.assign(new Error('too-big'), { status: 413 });
+  let d; try { d = JSON.parse(text); } catch { throw Object.assign(new Error('bad-json'), { status: 400 }); }
+  if (!d || !Array.isArray(d.layouts) || d.layouts.length > MAX_LAYOUTS * 4) badLayouts();
+  return d.layouts.map(cleanLayout);
+}
+/** Two lists as one: per id the copy changed last (a delete mark wins a tie); old marks go. Newest first. */
+export function mergeLayouts(a, b, now = Date.now()) {
+  const by = new Map();
+  for (const x of [...a, ...b]) {
+    const had = by.get(x.id);
+    if (!had || x.changed > had.changed || (x.changed === had.changed && x.deleted && !had.deleted)) by.set(x.id, x);
+  }
+  const cut = new Date(now - MARK_DAYS * 864e5).toISOString();
+  return [...by.values()].filter(x => !x.deleted || x.changed >= cut).sort((p, q) => q.changed.localeCompare(p.changed) || p.id.localeCompare(q.id));
+}
+export const liveLayouts = list => list.filter(x => !x.deleted).length;

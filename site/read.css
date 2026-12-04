@@ -79,10 +79,11 @@ html.rdmode body {
 /* ---------- Holiday scene (read.js sceneHtml; themes/themes.json). Colours come from themes/<id>/theme.css. ----------
    The room is one picture per screen shape (tall at ≤ 600 px); parts sit in % of it, sizes in cqw of the scene.
    Moving parts are CSS only and never move a control; all off under prefers-reduced-motion (train hidden). */
-.sc { --sc-glow: #FFB347; --sc-light: #FFE9A8; --sc-snow: #fff;
-  position: relative; container-type: inline-size; margin: 1.2rem 0 0; aspect-ratio: 2 / 1; overflow: hidden;
+.sc-scene { --sc-glow: #FFB347; --sc-light: #FFE9A8; --sc-snow: #fff;
+  position: relative; container-type: inline-size; margin: 0; aspect-ratio: 2 / 1; overflow: hidden;
   border-radius: 2rem; background: #E9D9BE; box-shadow: 0 10px 30px rgb(80 60 20 / .14); }
-.sc picture, .sc-room { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.sc-wrap { position: relative; margin: 1.2rem 0 0; container: scw / inline-size; }
+.sc-scene picture, .sc-room { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .sc-room { object-fit: cover; }
 .sc-p { position: absolute; left: var(--x); top: var(--y); width: var(--w); height: var(--h); }
 .sc-ot { display: none; }
@@ -119,7 +120,8 @@ html.rdmode body {
   list-style: none; background: var(--rd-card); border-radius: 1rem; box-shadow: 0 12px 34px rgb(0 0 0 / .18); font-size: .9rem; font-weight: 700; }
 .sc-info a { color: var(--green-d); }
 @media (max-width: 600px) {
-  .sc { aspect-ratio: 1170 / 1462; margin: 1rem -1rem 0; border-radius: 0; }
+  .sc-wrap { margin-top: 1rem; }
+  .sc-scene { aspect-ratio: 1170 / 1462; margin: 0 -1rem; border-radius: 0; }
   .sc-p { left: var(--tx); top: var(--ty); width: var(--tw); height: var(--th); }
   .sc-ow { display: none; }
   .sc-ot { display: block; }
@@ -131,6 +133,53 @@ html.rdmode body {
 @media (prefers-reduced-motion: reduce) {
   .sc-fire, .sc-tw, .sc-snow, .sc-bk, .sc-toy { animation: none; transition: none; }
   .sc-train { display: none; }
+}
+
+/* ---------- Santa, the guide (read.js guideHtml, row …8115). Standing for the tour, sitting after it (a tap starts it again).
+   His pictures are cut to their own boxes (slots.guide); the bubble is beside him when the room is wide enough, else under it. */
+.sc-scene .sc-gd { z-index: 3; }
+.sc-scene .sc-gd-sit { z-index: 1; }   /* sitting, he is part of the room: books and toys stay above him, seen and tappable (C1, PR #36) */
+.sc-gd picture, .sc-gd img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.sc-gd img { object-fit: contain; pointer-events: none; -webkit-user-drag: none; user-select: none; }
+.sc-gd-sit { padding: 0; border: 0; background: none; cursor: pointer; min-width: 44px; min-height: 44px; border-radius: 1.5cqw; transition: filter .2s; }
+.sc-gd-sit:hover { filter: brightness(1.07); }
+.sc-gd-sit:focus-visible { outline: 3px solid var(--sc-light); outline-offset: 2px; }
+.sc-gd-new { animation: gd-in .8s ease-out both; }
+@keyframes gd-in { from { opacity: 0; } }
+.sc-gd-st { pointer-events: none; transform-origin: 50% 100%; animation: gd-bob 2.6s ease-in-out infinite alternate; }
+.sc-gd-talk { animation: gd-bob 2.6s ease-in-out infinite alternate, gd-a 3.4s steps(1) infinite; }
+.sc-gd-alt { opacity: 0; animation: gd-bob 2.6s ease-in-out infinite alternate, gd-b 3.4s steps(1) infinite; }
+@keyframes gd-bob { to { transform: translateY(-.5%) scaleY(1.006); } }
+@keyframes gd-a { 0%, 64% { opacity: 1; } 65%, 89% { opacity: 0; } 90%, 100% { opacity: 1; } }
+@keyframes gd-b { 0%, 64% { opacity: 0; } 65%, 89% { opacity: 1; } 90%, 100% { opacity: 0; } }
+.gd-bub { position: absolute; top: var(--gd-top); z-index: 5; width: min(31%, 24rem); padding: 1rem 1.1rem .9rem;
+  background: var(--rd-card); border-radius: 1.4rem; box-shadow: 0 12px 34px rgb(40 20 0 / .25); }
+.gd-bub::before { content: ""; position: absolute; top: 1.6rem; width: 1.1rem; height: 1.1rem; background: inherit; transform: rotate(45deg); }
+.gd-r::before { left: -.5rem; }
+.gd-l::before { right: -.5rem; }
+.gd-bub p { position: relative; margin: 0 1.8rem .8rem 0; font-size: 1.1rem; font-weight: 700; line-height: 1.4; overflow-wrap: break-word; }
+.gd-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; }
+.gd-lt { margin-right: auto; display: flex; align-items: center; gap: .5rem; }
+.gd-n { color: var(--muted); font-size: .95rem; font-weight: 700; }
+.gd-snd { width: 2.75rem; height: 2.75rem; display: inline-grid; place-items: center; padding: 0; border: 2px solid var(--rd-line); border-radius: 50%;
+  background: transparent; color: inherit; cursor: pointer; }
+.gd-snd svg { width: 1.4rem; height: 1.4rem; }
+.gd-snd[aria-pressed="false"] { color: var(--muted); }
+.gd-snd:hover { background: var(--rd-line); }
+.gd-snd:focus-visible { outline: 3px solid var(--sc-light, #F5B82E); outline-offset: 2px; }
+.gd-x { position: absolute; top: .3rem; right: .3rem; width: 2.75rem; height: 2.75rem; border: 0; border-radius: 50%; padding: 0;
+  background: none; color: var(--muted); font-size: 1.7rem; line-height: 1; cursor: pointer; }
+.gd-x:hover { background: var(--rd-line); }
+@container scw (max-width: 760px) {
+  .gd-bub { position: relative; top: auto; left: auto !important; right: auto !important; width: auto; margin: .9rem 0 0; }
+  .gd-bub::before { top: -.5rem; left: clamp(1rem, calc(var(--gd-cx) - .55rem), calc(100% - 2rem)); right: auto; }
+}
+@media (max-width: 600px) { .gd-bub::before { left: clamp(1rem, calc(var(--gd-ct) - .55rem), calc(100% - 2rem)); } }
+.gd-ring { outline: 4px solid #F5B82E; outline-offset: 3px; animation: gd-ring 1.3s ease-in-out infinite alternate; }
+@keyframes gd-ring { to { outline-color: rgb(245 184 46 / .35); outline-offset: 6px; } }
+@media (prefers-reduced-motion: reduce) {
+  .sc-gd-st, .sc-gd-new, .gd-ring { animation: none; }
+  .sc-gd-sit { transition: none; }
 }
 
 /* ---------- Reading room ---------- */

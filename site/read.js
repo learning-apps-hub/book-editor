@@ -28,6 +28,8 @@ const ICON = {
   again: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4.5h4.5"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/></svg>',
   books: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/><path d="M10 8.5v5l4-2.5z" fill="currentColor"/></svg>',
+  snd: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
+  mute: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" fill="currentColor"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
 };
 
@@ -63,7 +65,8 @@ export function pickTheme(themes, date = new Date()) {
   }) || null;
 }
 
-/** The holiday scene. d = { T, esc, id, base, slots: { wide, tall } (themes/<id>/slots.json), books: [{ id, title, cover, toy?, at }] }.
+/** The holiday scene. d = { T, esc, id, base, slots: { wide, tall } (themes/<id>/slots.json), books: [{ id, title, cover, toy?, at }],
+ *  guide?: see guideHtml }.
  *  One room picture per screen shape (tall at ≤ 600 px); every part is placed in % of it with --x/--y/--w/--h (wide) and
  *  --tx/--ty/--tw/--th (tall). A part only one shape has is hidden on the other. Books fill the shelf in the Library's order;
  *  books with a toy (set by an admin) stand it on the floor spots, then the mantel; a toy opens its book like its cover. */
@@ -87,16 +90,60 @@ export function sceneHtml(d) {
   const tr = (s, k) => s ? `--${k}y:${num(s.y) - num(s.h)}%;--${k}h:${num(s.h)}%;` : '';
   const credits = (W.credits || H.credits || []).map(c => `<li>${esc(T('scCredit', { title: c.title, author: c.author, licence: c.licence }))}${
     /^https:\/\//.test(c.source || '') ? ` · <a href="${esc(c.source)}" target="_blank" rel="noopener">${esc(new URL(c.source).host)}</a>` : ''}</li>`).join('');
-  return `<section class="sc" data-theme="${esc(d.id)}" aria-label="${esc(T('scShelf'))}">
+  const G = d.guide ? guideHtml(d, at, num) : { room: '', bubble: '' };
+  return `<div class="sc-wrap"><section class="sc-scene" data-theme="${esc(d.id)}" aria-label="${esc(T('scShelf'))}">
     <picture><source media="(max-width: 600px)" srcset="${esc(base)}room-tall.webp" width="${num(H.size?.[0])}" height="${num(H.size?.[1])}">
       <img class="sc-room" src="${esc(base)}room-wide.webp" alt="" width="${num(W.size?.[0])}" height="${num(W.size?.[1])}"></picture>
     ${W.fire || H.fire ? `<i ${at('sc-fire', W.fire, H.fire)}></i>` : ''}
     ${W.window || H.window ? `<i ${at('sc-snow', W.window, H.window)}></i>` : ''}
     ${lights}
     ${W.train || H.train ? `<img class="sc-train${W.train ? '' : ' sc-ot'}${H.train ? '' : ' sc-ow'}" src="${esc(base)}train.webp" alt="" style="${tr(W.train, '')}${tr(H.train, 't')}">` : ''}
-    ${books}${toys}
+    ${books}${toys}${G.room}
     ${credits ? `<details class="sc-info"><summary aria-label="${esc(T('scInfo'))}" title="${esc(T('scInfo'))}">i</summary><ul>${credits}</ul></details>` : ''}
-  </section>`;
+  </section>${G.bubble}</div>`;
+}
+
+/** Santa, the guide (row …8115, Owner 2 and 4 Dec 2026): a short tour of the Read home in speech bubbles, then he sits down and waits
+ *  to be tapped for the tour again. d.guide = { at, stops, name, editor, fresh }: at = null (sitting) · 0 the welcome · 1..stops.length
+ *  a stop · stops.length + 1 the end; stops ⊂ GUIDE_STOPS (app.js leaves out a stop whose button this person does not have);
+ *  fresh = he has just sat down (fade in once); snd = his voice for this display language: null none (bubbles only), true on,
+ *  false off (the speaker button; data-say on the bubble names the clip app.js plays, never the one with the name).
+ *  Only a room with his own pictures (slots.guide.<wave|talk|sit>, files
+ *  santa-<pose>-<shape>.webp) has the guide: he stands for the tour and sits after it. A room without them (the cartoon fallback)
+ *  has no Santa to speak, so no tour. The bubble sits beside him on wide screens and under the room on narrow ones (read.css). */
+export const GUIDE_STOPS = ['shelf', 'read', 'lang', 'voice', 'more'];
+function guideHtml(d, at, num) {
+  const { T, esc, base, slots } = d, W = slots.wide || {}, H = slots.tall || {}, g = d.guide;
+  const GW = W.guide || null, GT = H.guide || null;
+  if (!GW && !GT) return { room: '', bubble: '' };
+  const standW = GW?.talk || GW?.wave, standT = GT?.talk || GT?.wave;
+  const pic = pose => `<picture><source media="(max-width: 600px)" srcset="${esc(base)}santa-${pose}-tall.webp"><img src="${esc(base)}santa-${pose}-wide.webp" alt="" draggable="false"></picture>`;
+  const m = (g.stops || []).length, step = g.at;
+  if (step == null) {                       // sitting, waiting to be woken up
+    return { bubble: '', room: `<button ${at(`sc-gd sc-gd-sit${g.fresh ? ' sc-gd-new' : ''}`, GW?.sit, GT?.sit)} data-act="gd-start" aria-label="${esc(T('gdAgain'))}" title="${esc(T('gdAgain'))}">${pic('sit')}</button>` };
+  }
+  const kind = step <= 0 ? 'hi' : step > m ? 'end' : 'stop';
+  const room = kind === 'stop'
+    ? `<div ${at('sc-gd sc-gd-st sc-gd-talk', GW?.talk, GT?.talk)} aria-hidden="true">${pic('talk')}</div><div ${at('sc-gd sc-gd-st sc-gd-wave sc-gd-alt', GW?.wave, GT?.wave)} aria-hidden="true">${pic('wave')}</div>`
+    : `<div ${at('sc-gd sc-gd-st sc-gd-wave', GW?.wave, GT?.wave)} aria-hidden="true">${pic('wave')}</div>`;
+  const stop = kind === 'stop' ? g.stops[step - 1] : null;
+  const key = { shelf: 'gdShelf', read: 'gdRead', lang: 'gdLang', voice: 'gdVoice', more: g.editor ? 'gdMoreEd' : 'gdMore' }[stop];
+  const text = kind === 'hi' ? (g.name ? T('gdHi', { name: g.name }) : T('gdHiAnon')) : kind === 'end' ? T('gdEnd') : T(key);
+  const say = kind === 'hi' ? 'gdHiAnon' : kind === 'end' ? 'gdEnd' : key;
+  const snd = g.snd == null ? '' : `<button class="gd-snd" data-act="gd-snd" aria-pressed="${g.snd}" aria-label="${esc(T('gdSound'))}" title="${esc(T('gdSound'))}">${g.snd ? ICON.snd : ICON.mute}</button>`;
+  const btns = kind === 'hi'
+    ? `<button class="rd-chip on" data-act="gd-show" data-gdf>${esc(T('gdShow'))}</button><button class="rd-chip" data-act="gd-sit">${esc(T('gdLater'))}</button>`
+    : kind === 'end' ? `<button class="rd-chip on" data-act="gd-sit" data-gdf>${esc(T('gdBye'))}</button>`
+    : `<button class="rd-chip on" data-act="gd-next" data-gdf>${esc(T('gdNext'))}</button>`;
+  const lead = snd + (kind === 'stop' ? `<span class="gd-n">${esc(T('gdCount', { n: step, m }))}</span>` : '');
+  // beside him on wide screens: on his right if a third of the room is free there, else on his left
+  const sw = standW || { x: 50, y: 30, w: 10, h: 40 }, right = num(sw.x) + num(sw.w), onRight = 100 - right >= 30;
+  const side = onRight ? `left:${Math.round((right + 1) * 100) / 100}%;` : `right:${Math.round((100 - num(sw.x) + 1) * 100) / 100}%;`;
+  const cx = s => s ? Math.round((num(s.x) + num(s.w) / 2) * 100) / 100 : 50;
+  return { room, bubble: `<div class="gd-bub ${onRight ? 'gd-r' : 'gd-l'}" data-stop="${esc(stop || kind)}" data-say="${esc(say)}" role="group" aria-label="${esc(T('gdSanta'))}"
+      style="${side}--gd-top:${Math.max(3, Math.round(num(sw.y) * 100) / 100)}%;--gd-cx:${cx(standW)}%;--gd-ct:${cx(standT)}%">
+      ${kind === 'hi' ? '' : `<button class="gd-x" data-act="gd-sit" aria-label="${esc(T('gdClose'))}" title="${esc(T('gdClose'))}">×</button>`}
+      <p aria-live="polite">${esc(text)}</p><div class="gd-row">${lead ? `<span class="gd-lt">${lead}</span>` : ''}${btns}</div></div>` };
 }
 
 const cover = (esc, src, title) => src

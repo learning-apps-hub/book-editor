@@ -84,13 +84,13 @@ export function wordsHtml(sh) {
   return html;
 }
 
-/** The body of one sheet. */
+/** The body of one sheet. play = the ▶ button's name; none (a book with no voice, row …8157) = no button on the cover. */
 export function bodyHtml(sh, { title, lang, play }) {
   const img = p => `<img src="${xml(p.path)}" alt=""/>`;
   if (sh.kind === 'cover') {
     return `<body class="cover${sh.pic ? '' : ' nopic'}">${sh.pic ? `<div class="pic">${img(sh.pic)}</div>` : ''}
 <div class="ct"><h1 lang="${xml(lang)}" xml:lang="${xml(lang)}">${xml(title)}</h1>
-<span class="go" role="button" aria-label="${xml(play)}" ibooks:readaloud="startstop"><span class="tri"></span></span></div></body>`;
+${play ? `<span class="go" role="button" aria-label="${xml(play)}" ibooks:readaloud="startstop"><span class="tri"></span></span>` : ''}</div></body>`;
   }
   if (sh.kind === 'back') return `<body class="back"><div class="pic">${img(sh.pic)}</div></body>`;
   return `<body class="pg${sh.pic ? '' : ' nopic'}">${sh.pic ? `<div class="pic">${img(sh.pic)}</div>` : ''}<div class="words"><div class="in">${wordsHtml(sh)}</div></div></body>`;
@@ -213,10 +213,10 @@ ${langs.map(l => `    <dc:language>${xml(l)}</dc:language>`).join('\n')}
     <meta property="rendition:spread">none</meta>
     <meta property="rendition:orientation">auto</meta>
     <meta property="ibooks:specified-fonts">true</meta>
-    <meta property="media:active-class">-epub-media-overlay-active</meta>
+${durs.length ? `    <meta property="media:active-class">-epub-media-overlay-active</meta>
     ${narrator ? `<meta property="media:narrator">${xml(narrator)}</meta>` : ''}
 ${durs.map(([sid, d]) => `    <meta property="media:duration" refines="#${sid}">${clockHms(d)}</meta>`).join('\n')}
-    <meta property="media:duration">${clockHms(total)}</meta>
+    <meta property="media:duration">${clockHms(total)}</meta>` : ''}
   </metadata>
   <manifest>
 ${items}
@@ -277,11 +277,11 @@ export function epubFiles(o) {
     audio[k] = { path: `audio/${slug(l)}-${n}.m4a`, dur: a.dur, bytes: a.bytes, id: `a-${slug(l)}-${n}` };
   }
   const pageTitle = sh => sh.kind === 'cover' ? `${o.title}` : sh.kind === 'back' ? `${o.title}` : `${o.title} · ${o.labels.page(sh.n)}`;
-  const files = [], list = [], durs = [], seen = new Set();
+  const files = [], list = [], durs = [], seen = new Set(), voiced = Object.keys(audio).length > 0;   // no voice: no ▶ on the cover
   let total = 0;
   for (const sh of all) {
     const sm = smil(sh, story, o.takes || {}, audio, seen), sid = `m${sh.file.slice(1)}`;
-    files.push({ path: `OEBPS/${sh.file}.xhtml`, bytes: pageXhtml(sh, { title: o.title, lang, play: o.labels.play, pageTitle }) });
+    files.push({ path: `OEBPS/${sh.file}.xhtml`, bytes: pageXhtml(sh, { title: o.title, lang, play: voiced ? o.labels.play : '', pageTitle }) });
     list.push({ id: sh.file, href: `${sh.file}.xhtml`, type: 'application/xhtml+xml', spine: true, overlay: sm ? sid : '' });
     if (sm) {
       files.push({ path: `OEBPS/${sh.file}.smil`, bytes: sm.xml });

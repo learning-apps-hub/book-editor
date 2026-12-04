@@ -1,4 +1,4 @@
-/* COPIED AS IS from eBook Production app/factory/web/app.css (2026-11-13, design brief). Do not restyle here:
+/* COPIED AS IS from eBook Production app/factory/web/app.css (re-copied whole 2026-12-04 at eBooks 50419e0; first copy 2026-11-13). Do not restyle here:
    Book Editor's own additions go in be.css, loaded after this file. */
 /* Look from wireframe v2 (approved 2026-10-24). */
 :root {
@@ -158,6 +158,8 @@ section.next.nr.fold { padding: 12px 20px; }
 .opt .tag { font-size: 13px; color: var(--green-d); font-weight: 800; }
 /* pictures attached to a redraw note or a comment (v2.9) */
 .atts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.boxatt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.boxatt .atts { margin-top: 0; }
 .att { position: relative; display: inline-block; }
 .attw { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; }
 .att .thumb { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; }
@@ -167,6 +169,7 @@ section.next.nr.fold { padding: 12px 20px; }
 .badge { font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--muted); white-space: nowrap; }
 .badge.yours { background: var(--amber); color: #6E4A00; }
 .badge.ok { background: var(--green-l); color: var(--green-d); }
+.badge.heavy { background: var(--amber); color: #6E4A00; cursor: help; }
 .spreadgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .sq { aspect-ratio: 1; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-weight: 800; }
 .sq.picked { background: var(--green-l); border-color: var(--green); color: var(--green-d); }
@@ -213,6 +216,9 @@ table.jobs td { padding: 10px 8px; border-bottom: 1px solid var(--line2); vertic
 /* activity */
 .job { background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
 .job > button { width: 100%; text-align: left; border: 0; background: transparent; padding: 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+/* The job title keeps a readable width: at phone width it takes its own line
+   instead of one word a line beside the date, chip and status (row …8108). */
+.job > button > b.grow { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .job pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 13px; background: var(--soft); border-radius: 10px; padding: 12px; max-height: 420px; overflow: auto; }
 .job .io { padding: 0 14px 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
 
@@ -329,6 +335,9 @@ body { background: radial-gradient(1200px 500px at 10% -10%, #FDE9D3 0%, transpa
 .brand-name { font-size: 20px; font-weight: 900; letter-spacing: -.01em; }
 .pubset { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--ink); text-decoration: none; font-weight: 800; font-size: 15px; }
 .pubset:hover { border-color: var(--green); color: var(--green-d); }
+.pubset[aria-current="page"] { border-color: var(--green); color: var(--green-d); background: var(--green-l); }
+.ed-back { display: inline-flex; align-items: center; min-height: 44px; font-weight: 800; color: var(--green-d); text-decoration: none; }
+.ed-back:hover { text-decoration: underline; }
 .newbtn { border-radius: 999px; min-height: 44px; padding: 8px 18px; }
 @media (max-width: 560px) { .brand-name { display: none; } .pubset span { display: none; } .pubset { padding: 6px 10px; min-height: 44px; min-width: 44px; justify-content: center; } }
 
@@ -384,8 +393,20 @@ body { background: radial-gradient(1200px 500px at 10% -10%, #FDE9D3 0%, transpa
 .xnote .xi { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--amber-d); color: #fff; font: 900 15px/24px Georgia, serif; text-align: center; font-style: italic; }
 .lastx { padding: 0 2px; }
 .lastx a { font-weight: 800; }
-.tplrow { margin: 4px 0 8px; }
-.tplrow .box { flex: 1 1 220px; min-height: 40px; }
+.xrow .btn.xdownload { min-height: 52px; padding: 10px 18px; border-radius: 14px; background: var(--green-l); border: 2px solid var(--green); color: var(--green-d); font-size: 16px; font-weight: 900; }
+.tplrow { margin: 4px 0 8px; display: flex; flex-direction: column; gap: 8px; }
+.tplrow .row { flex-wrap: wrap; gap: 8px; }
+.tplrow .box { flex: 1 1 200px; min-height: 40px; min-width: 0; }
+.tplrow .box.narrow { flex: 0 1 180px; }
+/* Template cards (v2.45.0): one row that scrolls sideways inside the card, never the page. */
+.xto { flex: 1 1 auto; min-width: 0; }
+.tplcards { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 6px; scroll-snap-type: x proximity; }
+.tplcard { flex: 0 0 auto; min-width: 132px; max-width: 200px; min-height: 64px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  padding: 8px 14px; border: 2px solid var(--line); border-radius: 14px; background: var(--card); color: inherit; font: inherit; text-align: left; cursor: pointer; scroll-snap-align: start; }
+.tplcard.pic img { width: 100%; height: 72px; object-fit: cover; border-radius: 8px; margin-bottom: 4px; background: #fff; }
+.tplcard b { font-size: 16px; font-weight: 900; line-height: 1.2; overflow-wrap: anywhere; }
+.tplcard .tiny { color: var(--muted); font-weight: 700; }
+.tplcard[aria-pressed="true"] { border-color: var(--green); background: var(--green-l); color: var(--green-d); }
 .finish { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
 .endrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .endrow .btn { min-width: 150px; }
@@ -480,6 +501,25 @@ body { background: radial-gradient(1200px 500px at 10% -10%, #FDE9D3 0%, transpa
 .setpanel { background: var(--soft); border-radius: 14px; padding: 12px 16px 14px; }
 .seth { font-size: 14px; font-weight: 800; color: var(--muted); margin-bottom: 8px; }
 .setgrid { display: grid; grid-template-columns: 170px 1fr; align-items: center; gap: 10px 16px; }
+/* Layout designer (v2.45.0): a row per text part, its test pages under them. */
+.setpanel.tg { margin-top: 12px; }
+.tgpick { gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.tgpick select { width: auto; min-width: 0; }
+.tgpart { padding: 8px 0; border-top: 1px solid var(--line); }
+.tgname { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
+.tgctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tgctl select { width: auto; min-width: 0; max-width: 100%; }
+.tgcol { display: inline-flex; gap: 6px; align-items: center; }
+.tgcol input[type=color] { width: 40px; height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: none; }
+.tghost { margin-top: 10px; height: auto; min-height: 0; max-height: 70vh; overflow: auto; border-radius: 10px; }
+.tguse { margin-top: 10px; gap: 10px; flex-wrap: wrap; }
+.tghint { margin-top: 10px; }
+.tgnote { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--card, #fff); border: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 8px; }
+.tgnote[role=status] { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.tgnote textarea { width: 100%; box-sizing: border-box; min-height: 56px; font-size: 16px; }
+.tgnote .row { gap: 8px; }
+.tgnote .tgbtns { justify-content: flex-end; flex-wrap: nowrap; }
 .sl { font-size: 15px; font-weight: 700; }
 .sc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-width: 0; }
 .sc .box { min-height: 40px; padding: 6px 10px; font-size: 15px; max-width: 100%; }
@@ -496,14 +536,20 @@ body { background: radial-gradient(1200px 500px at 10% -10%, #FDE9D3 0%, transpa
   .setgrid { grid-template-columns: 1fr; gap: 4px; }
   .sl { margin-top: 8px; font-size: 14px; color: var(--muted); }
   .xrow .btn.xfiles { min-height: 48px; }
+  .xrow .btn.xdownload { min-height: 48px; }
   .xto { flex: 1 1 100%; }
 }
 .sc select.box { width: min(420px, 100%); }
 .sc .box.narrow { width: 110px; }
 .field > span:first-child svg { vertical-align: -3px; margin-right: 2px; }
-/* Draw all, kind by kind (v2.28). */
+/* Draw or redraw, one row (v2.28, v2.40): the kinds, All or a range typed like a printer's
+   pages box, the buttons. Each group wraps as a whole before it breaks inside. */
 .drawrow { border-top: 1px solid var(--line2); margin-top: 4px; padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
-.kindtick.muted { cursor: default; }
+.drawset { gap: 6px 22px; }
+.drawgrp { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; }
+.drawgrp .btn { white-space: nowrap; }
+.drawgrp.pages { flex-wrap: nowrap; }      /* All, Range and its box stay on one line, at 390 too */
+input.box.redorange { flex: 1 1 150px; width: 150px; max-width: 220px; min-width: 0; min-height: 36px; padding: 6px 10px; }
 
 /* language picker (v2.36): a drop-down of checkboxes */
 .lpick { position: relative; display: inline-block; width: min(360px, 100%); vertical-align: middle; }
@@ -532,7 +578,7 @@ body { background: radial-gradient(1200px 500px at 10% -10%, #FDE9D3 0%, transpa
 .psize output { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 3.2em; }
 .psrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 12px; }
 
-/* Who does what, round 4 (v2.39 mock): one row per step, its tool toggle + model right there. */
+/* Who does what (v2.39): one row per step, its tool toggle + model right there. */
 .wholist { list-style: none; margin: 10px 0 0; padding: 0; }
 .whorow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--line2); }
 .whorow.top { padding: 8px 0; }
@@ -550,3 +596,202 @@ body { background: radial-gradient(1200px 500px at 10% -10%, #FDE9D3 0%, transpa
 .defpick { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .defpick select { width: auto; max-width: 190px; padding-top: 6px; padding-bottom: 6px; }
 .defpick b { min-width: 58px; }
+
+/* Talk with the writer (v2.43): the book's thread, above the next round */
+section.next.talk { gap: 10px; padding: 16px 20px; }
+.tk-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.tk-list { display: flex; flex-direction: column; gap: 8px; }
+.tk-msg { max-width: min(720px, 92%); border-radius: 12px; padding: 10px 12px; border: 1px solid var(--line); background: var(--card); }
+.tk-msg.me { align-self: flex-end; background: var(--green-l); border-color: transparent; }
+.tk-msg.wr { align-self: flex-start; background: var(--soft); }
+.tk-msg.tk-ask { border: 2px solid var(--amber-d); background: #FFF6DC; }
+.tk-who { font-size: 13px; font-weight: 800; color: var(--muted); margin-bottom: 4px; }
+.tk-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.45; }
+.tk-text a { color: inherit; text-decoration: underline; overflow-wrap: anywhere; }
+.tk-pic { display: block; margin: 6px 0; padding: 0; border: 0; background: none; cursor: zoom-in; max-width: 100%; }
+.tk-pic img { display: block; max-width: min(100%, 320px); max-height: 240px; object-fit: contain; border-radius: 8px; border: 1px solid var(--line); background: var(--soft); }
+.tk-act { display: flex; justify-content: flex-end; margin-top: 4px; }
+.tk-act .btn.quiet { padding-right: 0; }
+.tk-new { display: flex; gap: 10px; align-items: flex-end; }
+.tk-new .btn { white-space: nowrap; flex: none; }
+.tk-new textarea { flex: 1 1 auto; min-width: 0; min-height: 0; }
+@media (max-width: 720px) {
+  section.next.talk { padding: 12px 14px; }
+  .tk-msg { max-width: 100%; }
+  .tk-new { flex-direction: column; align-items: stretch; }
+  .ed-btns .btn { flex: 1 1 0; }
+}
+/* Layout templates T2 (v2.45.0): the sample's header picker, the text drawer, the theme row. */
+.tghead { gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
+.tghead .seth { margin: 0; }
+.tghead select { width: auto; min-width: 0; }
+.tgpick { display: flex; gap: 8px; align-items: center; font-weight: 700; }
+.tgdrawer { position: sticky; top: 8px; z-index: 5; margin: 8px 0; padding: 10px 12px; border-radius: 12px; display: flex; flex-direction: column; gap: 8px;
+  background: var(--card, #fff); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,0.12); }
+.tgdrawer textarea { width: 100%; box-sizing: border-box; font-size: 16px; min-height: 0; }
+.themerow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.themerow select { width: auto; min-width: 0; }
+
+/* The Editorial office (v2.46.0) */
+.ed-page { max-width: 1280px; margin: 0 auto; padding: 16px 24px 40px; display: flex; flex-direction: column; gap: 14px; }
+.ed-intro h1 { margin: 0 0 4px; font-size: 24px; }
+.ed-intro p { margin: 0; }
+.ed-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.ed-thread { margin: 0; }
+.ed-topic { font-weight: 600; margin-left: 6px; }
+.ed-new { flex-wrap: wrap; }
+.ed-about { display: flex; align-items: center; gap: 8px; flex: 1 1 100%; }
+.ed-about select { min-height: 40px; max-width: 100%; }
+.ed-new .ed-files, .ed-new .ed-adding { flex: 1 1 100%; order: 3; margin-top: 0; }
+.ed-btns { display: flex; gap: 8px; flex: none; order: 4; }
+.ed-doc { max-width: 100%; }
+.ed-doc .chip { display: inline-block; max-width: min(260px, 70vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 10px; text-decoration: none; }
+.ed-new .ed-doc .chip { padding-right: 30px; }
+.ed-charter { display: flex; flex-direction: column; gap: 10px; padding: 16px 20px; }
+.ed-charter h2 { margin: 0; font-size: 18px; }
+.ed-charter p { margin: 0; }
+.ed-ver { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--soft); }
+.ed-draft { border: 2px solid var(--amber-d); }
+.ed-vhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 6px; }
+.ed-vhead .btn { margin-left: auto; }
+.ed-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; max-height: 60vh; overflow: auto; }
+.ed-apply { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.ed-books { margin: 0 0 6px; overflow-wrap: anywhere; }
+.ed-xs { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.ed-x { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; overflow-wrap: anywhere; }
+.ed-xh { text-transform: uppercase; letter-spacing: .04em; }
+.ed-ba { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; width: 100%; }
+.ed-ba .ed-text { max-height: 30vh; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card, var(--soft)); }
+.ed-before { text-decoration: line-through; text-decoration-color: var(--muted, #888); opacity: .8; }
+@media (max-width: 600px) { .ed-ba { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .ed-cols { grid-template-columns: minmax(0, 1fr); } .ed-page { padding: 12px 16px 32px; } }
+/* The Chief Editor's brief (v2.46.0): folded, read on demand */
+.tk-brief { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--soft); }
+.tk-brief summary, .ed-brief summary { cursor: pointer; }
+.tk-brief .ed-text, .ed-brief .ed-text { margin-top: 6px; max-height: 40vh; }
+
+/* Layout tab, tidier (Owner 3 Dec 2026): template line, Gallery, Edit drawer, compact finish. */
+.tplnow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 52px; padding: 6px 10px; border: 2px solid var(--green); border-radius: 14px; background: #fff; }
+.tplnow img { width: 64px; height: 44px; object-fit: cover; border-radius: 8px; }
+.tplname { flex: 1 1 140px; display: flex; flex-direction: column; min-width: 0; color: var(--ink, inherit); }
+.tplname b { font-size: 18px; font-weight: 900; color: var(--green-d); overflow-wrap: anywhere; }
+.tplnow .btn { min-height: 44px; }
+.tplgallery { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--soft); }
+/* Gallery (Owner 3 Dec 13:52 SGT): tiles with an open-book thumbnail, at most 2 rows high, the rest
+   scroll inside the gallery; ✕ top right; sort + filter on top once there are many templates. */
+.tplgallery .tplhint { padding-right: 52px; min-height: 24px; }
+.tplx { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--ink, #3A3530); font: inherit; font-size: 20px; font-weight: 900; cursor: pointer; }
+.tplx:hover, .tplx:focus-visible { background: var(--card); }
+.tplgallery .tplcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); grid-auto-rows: 178px; gap: 10px;
+  max-height: calc(2 * 178px + 10px + 8px); overflow-x: hidden; overflow-y: auto; padding: 2px 4px 6px 2px; scroll-snap-type: y proximity; overscroll-behavior: contain; }
+.tplgallery .tplcard { min-width: 0; max-width: none; height: 100%; justify-content: flex-start; padding: 8px 10px; }
+.tplgallery .tplcard .tiny { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.tplgallery .tplcard b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 15px; }
+.tplthumb { display: block; width: 100%; height: 92px; border-radius: 8px; background: #EFE9DF; margin-bottom: 4px; flex: 0 0 auto; }
+.tplfind { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tplfind input { flex: 1 1 180px; min-width: 0; min-height: 44px; }
+.tplfind .pills .pill { min-height: 44px; }
+.tplsort { display: flex; align-items: center; gap: 6px; }
+.tplsort select { min-height: 44px; width: auto; }
+.layfull { display: flex; flex-direction: column; gap: 12px; }
+.layfull .dhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.layfull .dhead .tplx { position: static; }
+.layfull .dlist { display: flex; flex-direction: column; gap: 12px; }
+.finish { gap: 8px; padding-top: 10px; padding-bottom: 10px; }
+.finish .endrow .btn { min-width: 0; }
+.finish .endrow b { margin-right: 4px; }
+.finish .endrow .btn.small { width: auto; flex: 0 0 auto; }
+@media (max-width: 560px) { .finish .endrow b { flex-basis: 100%; } }
+.tplbtns { display: flex; gap: 8px; margin-left: auto; }
+/* Row …8151 (Owner 3 Dec ~15:20 SGT): template line + Export + Exported files on one row; the line opens the Gallery. */
+.xline { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; }
+.xline .tplnow { flex: 1 1 360px; min-width: 0; padding: 4px 8px 4px 4px; }
+.xline .xrow { flex: 0 1 auto; align-items: center; }
+.tplpick { flex: 1 1 200px; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 8px; border: 0; border-radius: 10px; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.tplpick:hover, .tplpick:focus-visible, .tplpick[aria-expanded="true"] { background: var(--green-l); }
+.tplpick .tpllab { font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.tplpick .ddcar { margin-left: auto; font-size: 16px; color: var(--green-d); }
+@media (max-width: 560px) { .xline .xrow { flex: 1 1 100%; } }
+.laytalk { display: flex; flex-direction: column; gap: 8px; background: var(--soft); border-radius: 14px; padding: 12px 16px 14px; }
+.lay-list { max-height: min(45vh, 420px); overflow-y: auto; overscroll-behavior: contain; padding: 4px 6px 4px 0; scrollbar-gutter: stable; }
+.laytalk .tk-new textarea { max-height: 30vh; }
+/* The drawer is narrow at every screen width: the box on its own line, the buttons under it, inside. */
+.laytalk .tk-new { flex-direction: column; align-items: stretch; }
+.laytalk .ed-btns { justify-content: flex-end; flex-wrap: wrap; }
+.laytalk .ed-btns .btn { white-space: normal; flex: 0 1 auto; min-width: 0; }
+
+/* Layout settings, simpler (row …8199, Owner 3 Dec 2026): three columns, drop-downs with thumbnails. */
+@font-face { font-family: ThAndika; src: url('/bookfonts/andika-latin-400-normal.woff2'); }
+@font-face { font-family: ThNunito; src: url('/bookfonts/nunito-latin-400-normal.woff2'); }
+.sethead { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; }
+.sethead .seth { margin: 8px 0 0; }
+.sethead .tplrow { margin: 0; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; flex: 1 1 640px; }
+.sethead .tplrow .box { flex: 0 1 220px; }
+/* The template's name: the longest, most obvious item at the top (Owner 3 Dec 2026). */
+.sethead .tplrow #tpl-name { flex: 1 1 340px; max-width: 560px; min-height: 48px; font-size: 18px; font-weight: 700; border-width: 1.5px; }
+.sethead .tplrow #tpl-name::placeholder { font-weight: 600; }
+.setcols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 22px; align-items: start; }
+@media (max-width: 1099px) { .setcols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 719px) { .setcols { grid-template-columns: 1fr; } .sethead .tplrow { justify-content: flex-start; } .sethead .tplrow .box, .sethead .tplrow #tpl-name { flex: 1 1 100%; max-width: none; } }
+.setcol { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.setcolh { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.sfield { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sfield .sl { font-weight: 700; font-size: 15px; }
+.sdesc { line-height: 1.35; }
+.subrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.dd { position: relative; }
+.ddbtn { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 10px 4px 6px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.ddbtn .th { flex: none; width: 52px; height: 32px; }
+.ddv { flex: 1; min-width: 0; font-size: 15px; }
+.ddcar { color: var(--muted); }
+.ddlist { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); max-height: 60vh; overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.14); padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.ddlist.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); width: min(560px, 92vw); right: auto; scrollbar-gutter: stable; padding-right: 16px; }   /* row …81c4: a scroll bar that floats (Mac, iPad) sits in the padding, not over the last column's names */
+.ddrow { display: flex; flex-direction: column; gap: 4px; }
+.ddopt { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 1px solid transparent; border-radius: 10px; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; min-height: 44px; }
+.ddopt:hover:not([disabled]) { background: var(--soft); }
+.ddopt[aria-selected=true] { border-color: var(--accent, #2F6B5A); background: var(--soft); }
+.ddopt[aria-disabled=true] { cursor: default; }
+.ddopt[disabled] { opacity: .5; cursor: not-allowed; }
+.ddopt .th { flex: none; width: 64px; height: 40px; }
+.ddlist.grid .ddopt { flex-direction: column; align-items: flex-start; height: 100%; }
+.ddlist.grid .ddopt .th { width: 100%; height: auto; }
+.ddol { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; font-size: 14px; }
+.ddck { width: 22px; height: 22px; flex: none; border: 1.5px solid var(--line); border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; color: var(--accent, #2F6B5A); }
+.ddopt[aria-selected=true] .ddck { border-color: var(--accent, #2F6B5A); }
+.ddextra { padding: 0 8px 6px 82px; }
+.fcown { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.fccol { align-items: center; }
+@media (max-width: 719px) { .ddlist.grid { width: auto; right: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); } .ddlist.grid .ddopt .th { height: 64px; } .ddextra { padding-left: 8px; } }
+@media (min-width: 1100px) { .setcol:last-child .ddlist.grid { left: auto; right: 0; } }   /* the last column's galleries open leftward, inside the screen */
+/* row …81c4 + architecture C1 (PR #223): an open gallery anywhere else is moved inside the screen by fitDd() in app.js. */
+
+/* 'Create new layout' (row …81b5, Owner 3 Dec ~15:37 SGT): the first Gallery tile, 2 tiles wide. */
+.tplgallery .tplcard.tplown { grid-column: span 2; flex-direction: row; align-items: center; gap: 12px; padding: 10px 14px; border-style: dashed; border-width: 2px; border-color: var(--green); }
+.tplcards .tplcard.tplown { min-width: 268px; max-width: 420px; }
+.tplcard.tplown .tplthumb.own { width: 46%; max-width: 190px; height: auto; flex: none; }
+.tplcard.tplown .ownw { display: flex; flex-direction: column; gap: 4px; min-width: 0; text-align: left; }
+.tplcard.tplown b { font-size: 17px; -webkit-line-clamp: 3; }
+.tplcard.tplown .ownsub { font-weight: 800; color: var(--green-d); font-size: 14px; }
+.tplgallery .tplcard.tplown .tiny { white-space: normal; overflow: visible; }
+@media (max-width: 420px) { .tplgallery .tplcard.tplown { grid-column: 1 / -1; } }
+/* The Preview's toolbar for her own pages (§5.5). */
+/* Not pinned (row …8175, Owner 3 Dec ~19:20 SGT: "don't make the font settings etc stick on top"): the
+   settings scroll away, and the pages get the whole screen height, scrolling inside it. */
+.febar { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; margin-bottom: 10px; border: 1px solid var(--line, #E2DBCF); border-radius: 12px; background: var(--card, #fff); }
+.pvhost.fe { height: calc(100vh - 16px); height: calc(100dvh - 16px); min-height: 360px; }
+.febar .fe-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.febar .fe-save { display: flex; gap: 8px; margin-left: auto; align-items: center; min-width: 0; }
+.febar .fe-save #tpl-name { width: 180px; min-width: 0; flex: 0 1 180px; }
+.febar .fe-save .btn { white-space: nowrap; flex: none; }
+.febar .fe-set { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-start; }
+.febar .fe-set .sfield { min-width: 150px; flex: 0 1 220px; }
+.febar .fe-fold { display: none; }
+.febar .fe-status { min-width: 5em; }
+@media (max-width: 600px) {
+  .febar .fe-fold { display: inline-flex; }
+  .febar .fe-set { display: none; }
+  .febar.open .fe-set { display: flex; flex-direction: column; }
+  .febar .fe-set .sfield { flex-basis: auto; width: 100%; }
+  .febar .fe-save { flex: 1 1 100%; margin-left: 0; }
+  .febar .fe-save #tpl-name { flex: 1 1 auto; width: auto; }
+}

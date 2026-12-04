@@ -13,6 +13,7 @@ const I = await import('../../functions/api/admin/invite.js');
 const PC = await import('../../functions/api/passcode.js');
 const SI = await import('../../functions/signin/api.js');
 const SSO = await import('../../functions/sso.js');
+const ST = await import('../../functions/api/admin/settings.js');
 const OUT = await import('../../functions/signout.js');
 const MW = await import('../../functions/_middleware.js');
 
@@ -240,6 +241,20 @@ eq(r.status, 200, 'new link signs in');
 eq((await call(Me.onRequestGet, await req('GET', '/api/me', { cookie: readerCookieBefore }))).status, 200, 'a new device does not sign the old one out');
 jar['reader@example.com'] = cookieOf(r.res);
 eq((await call(Me.onRequestGet, await req('GET', '/api/me', { as: 'reader@example.com' }))).status, 200, 'this device signed in');
+// The creator's ticks of offered templates (B10 …8176): admins only, same-site JSON; ids cleaned; /api/me passes them on, none = left out (= all).
+eq((await call(ST.onRequestGet, await req('GET', '/api/admin/settings', { as: 'boss@example.com' }))).body, { templates: [] }, 'settings: none ticked at first');
+eq((await call(Me.onRequestGet, await req('GET', '/api/me', { as: 'reader@example.com' }))).body.templates, undefined, 'me: no ticks → no templates field (all offered)');
+eq((await call(ST.onRequestPut, await req('PUT', '/api/admin/settings', { as: 'reader@example.com', body: { templates: ['a5'] } }))).status, 403, 'settings: a reader cannot tick');
+eq((await call(ST.onRequestGet, await req('GET', '/api/admin/settings', { as: 'reader@example.com' }))).status, 403, 'settings: a reader cannot read them');
+eq((await call(ST.onRequestPut, await req('PUT', '/api/admin/settings', { as: 'boss@example.com', origin: 'https://evil.example', body: { templates: ['a5'] } }))).status, 403, 'settings: another site cannot write');
+eq((await call(ST.onRequestPut, await req('PUT', '/api/admin/settings', { as: 'boss@example.com', body: { templates: ['a5'] }, ctype: 'text/plain' }))).status, 415, 'settings: JSON only');
+eq((await call(ST.onRequestPut, await req('PUT', '/api/admin/settings', { as: 'boss@example.com', body: { templates: 'a5' } }))).status, 400, 'settings: templates must be a list');
+r = await call(ST.onRequestPut, await req('PUT', '/api/admin/settings', { as: 'boss@example.com', body: { templates: ['a5', 'tv', 'a5', 'Bad Id', 7, '../x'], extra: 1 } }));
+eq([r.status, r.body], [200, { templates: ['a5', 'tv'] }], 'settings: saved, bad and repeated ids dropped');
+eq(R2.peek('system/settings.json'), { format: 'book-editor-settings', version: 1, templates: ['a5', 'tv'] }, 'settings: kept in R2 as system/settings.json');
+eq((await call(Me.onRequestGet, await req('GET', '/api/me', { as: 'reader@example.com' }))).body.templates, ['a5', 'tv'], 'me: a reader gets the offered templates');
+eq((await call(ST.onRequestPut, await req('PUT', '/api/admin/settings', { as: 'boss@example.com', body: { templates: [] } }))).body, { templates: [] }, 'settings: untick all → all offered again');
+eq((await call(Me.onRequestGet, await req('GET', '/api/me', { as: 'boss@example.com' }))).body.templates, undefined, 'me: no templates field again');
 eq((await call(I.onRequestPost, await req('POST', '/api/admin/invite', { as: 'boss@example.com', body: { email: 'stranger@example.com' } }))).status, 404, 'no invites for people not on the list');
 const bossInv = (await call(I.onRequestPost, await req('POST', '/api/admin/invite', { as: 'boss@example.com', body: { email: 'boss@example.com' } }))).body.invite;
 ok(bossInv?.token, 'owner can make a link for herself (new device without Google)');

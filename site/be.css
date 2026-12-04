@@ -263,3 +263,8 @@ button.chip.vchip { min-height: 2.75rem; padding: 0 .9rem; border: 1px solid var
 /* Make a book: where her book is kept (signed out → sign in), a limit of her account near or reached (ownsync.js) */
 .mk-note { margin: 0; padding: 8px 12px; border-radius: 10px; background: #FFF4E0; color: #6B4A1F; overflow-wrap: anywhere; }
 .mk-own .mk-note { margin: 0 0 8px; }
+
+/* Settings → Templates on offer (B10 …8176): eBooks' layrow with a one-line name, centred on its tick box */
+.setcard .layrow .layname { justify-content: center; }
+.sethead .lsnote { flex: 1 1 100%; text-align: right; }
+@media (max-width: 719px) { .sethead .lsnote { text-align: left; } }
