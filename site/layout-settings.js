@@ -2,8 +2,9 @@
 // factory/web/app.js (settingsPanel, dd, fontsColours, the thumbnails). Three columns (Pages · Pictures & covers ·
 // Words); every pick is a patch over the template's own settings, kept with this book (rec.layout.settings[target].look).
 // A null in a patch takes her change away, so the template's own value shows again.
-// Left out, as eBooks has them: Format (a template prints as PDF here), Child's name (no child's name in Book Editor),
-// the click-to-edit Preview and designer talk, "In this series' gallery only", a picture size per scene.
+// Format (Owner 4 Dec, row …8157): PDF, or EPUB = the Apple Books file with the recorded voice (epub.js); as in eBooks an
+// ePUB layout shows only Book pictures, the covers and the languages.
+// Left out, as eBooks has them: the click-to-edit Preview and designer talk, "In this series' gallery only", a picture size per scene.
 import { mergePatch } from './layout.js';
 
 let OPTS = null;
@@ -11,13 +12,16 @@ export const loadOptions = () => OPTS ? Promise.resolve(OPTS)
   : fetch(new URL('./kit/layout-options.json', import.meta.url)).then(r => r.json()).then(o => (OPTS = o));
 export const options = () => OPTS;
 
-// Which fields a template shows (eBooks SHOW, Format left out).
+// Which fields a template shows (eBooks SHOW).
 const SHOW = {
   tv: ['languages', 'language_pages', 'body_pt', 'main', 'front', 'back'],
   a5: ['languages', 'language_pages', 'body_pt', 'main', 'small', 'front', 'back'],
-  custom: ['page', 'arrangement', 'language_pages', 'body_pt', 'languages', 'main', 'small', 'front', 'back'],
+  custom: ['format', 'page', 'arrangement', 'language_pages', 'body_pt', 'languages', 'main', 'small', 'front', 'back'],
 };
 export const MAXLANG = { a5: 3 };
+// One format per layout (eBooks' fmtOf): the first it lists, PDF when none.
+export const hasFormat = tplId => (SHOW[tplId] || SHOW.custom).includes('format');
+export const formatOf = st => ((st || {}).formats || []).find(f => f === 'pdf' || f === 'epub') || 'pdf';
 
 // The template's settings with her changes over them.
 export const effective = (tpl, look) => mergePatch((tpl && tpl.settings) || {}, look || {});
@@ -57,6 +61,9 @@ const thCover = (k, tone = 'colour', T) => thSvg({
   end: thPage(17, 2, 30, 36) + thWord(32, 23, T('lsEnd'), 6),
   name: thPage(17, 2, 30, 36) + thPic(19, 4, 26, 32, 'colour') + '<rect x="21" y="29" width="22" height="5" rx="1" fill="#FFFFFF" opacity="0.9"/>' + thText(24, 31, 16, 1),
 }[k]);
+const thFormat = k => thSvg(k === 'epub'
+  ? '<rect x="20" y="2" width="24" height="36" rx="3" fill="#3A3530"/><rect x="23" y="5" width="18" height="27" fill="#F4F1EA"/>' + thText(25, 9, 14, 6, 3.6) + '<rect x="29" y="34" width="6" height="1.4" rx="0.7" fill="#8A8075"/>'
+  : thPage(18, 2, 28, 36) + thPic(21, 5, 22, 14) + thText(21, 23, 22, 3) + '<rect x="34" y="31" width="13" height="7" rx="1.2" fill="#C0392B"/>' + thWord(40.5, 36.2, 'PDF', 4, '#FFFFFF'));
 function thSize(w, h, folded) {
   const k = Math.min(56 / w, 34 / h), W = w * k, H = h * k, x = (64 - W) / 2, y = (40 - H) / 2;
   return thSvg(thPage(x, y, W, H) + (folded ? `<line x1="32" y1="${y}" x2="32" y2="${y + H}" stroke="#E07B39" stroke-width="0.9" stroke-dasharray="2 1.5"/>` : ''));
@@ -93,7 +100,7 @@ const sizeSlider = (v, aria, k = 'book') => { const pc = Math.round(v * 100);
 // default: the book's one size stays until she moves this; "Use the book's size" puts the spread back.
 export function spreadSize(tpl, look, n, T) {
   const st = effective(tpl, look);
-  if (!(n > 0) || st.arrangement !== 'one_page' || (st.pictures || {}).main === 'none') return '';
+  if (!(n > 0) || formatOf(st) === 'epub' || st.arrangement !== 'one_page' || (st.pictures || {}).main === 'none') return '';
   const own = (st.picture_sizes || {})[n], label = T('scenePictureSize', { n });
   return `<div class="psrow" id="ls-spread-size"><span class="small" style="font-weight:700">${esc(label)}</span>${sizeSlider(own ?? st.picture_size ?? 1, label, String(n))}
     ${own != null ? `<button class="linkbtn" data-act="ls-pick" data-patch="${esc(JSON.stringify({ picture_sizes: { [n]: null } }))}">${esc(T('useBookSize'))}</button>` : `<span class="tiny muted">${esc(T('sameBook'))}</span>`}</div>`;
@@ -112,20 +119,26 @@ export function panel(o) {
   const { tplId, tpl, look = {}, langs, on, has, base, ui, kid, T } = o, opts = OPTS;
   const st = effective(tpl, look), show = SHOW[tplId] || SHOW.custom;
   const booklet = st.arrangement === 'booklet', arr = st.arrangement || 'facing', n = on.length;
+  const epub = show.includes('format') && formatOf(st) === 'epub';
   const c1 = [], c2 = [], c3 = [];
 
-  // Column 1, Pages: Page layout (+ Languages on a page, picture size) · Page size.
+  // Column 1, Pages: Format · Page layout (+ Languages on a page, picture size) · Page size.
+  if (show.includes('format')) c1.push(dd(ui, 'ls-format', T('lsFormat'), [
+    { k: 'pdf', l: 'PDF', d: T('lsFmtPdfD'), th: thFormat('pdf'), patch: { formats: ['pdf'] } },
+    { k: 'epub', l: T('lsFmtEpub'), d: T('lsFmtEpubD'), th: thFormat('epub'), patch: { formats: ['epub'] } },
+  ], epub ? 'epub' : 'pdf'));
   const extra = [];
-  if (show.includes('language_pages') && n > 1) {
+  if (!epub && show.includes('language_pages') && n > 1) {
     const slide = tplId === 'tv' || (st.page && st.page.w / st.page.h > 1.6 && !booklet);
     extra.push(`<div class="subrow"><span class="tiny muted">${esc(T('languages'))}</span>${seg([['together', T('sideBySide'), { language_pages: 'together' }],
       ['separate', T(slide ? 'oneSlide' : 'onePage'), { language_pages: 'separate' }]], st.language_pages || 'together', T('languagesPage'))}</div>`);
   }
-  if (arr === 'one_page' && (st.pictures || {}).main !== 'none') {
+  if (!epub && arr === 'one_page' && (st.pictures || {}).main !== 'none') {
     const own = Object.keys(st.picture_sizes || {}).length;
     extra.push(`<div class="subrow"><span class="tiny muted">${esc(T('pictureSize'))}</span>${sizeSlider(st.picture_size ?? 1, T('pictureSize'))}${own ? `<span class="tiny muted">${esc(T('ownSizes', { n: own }))} <button class="linkbtn" data-act="ls-pick" data-patch="${esc(JSON.stringify({ picture_sizes: null }))}">${esc(T('useAll'))}</button></span>` : ''}</div>`);
   }
-  if (show.includes('arrangement')) {
+  if (epub) { /* an ePUB has its own screens: no page layout, no page size */ }
+  else if (show.includes('arrangement')) {
     const key = arr === 'one_page' ? `one_page_${st.picture_width || 'half'}` : arr;
     c1.push(dd(ui, 'ls-arr', T('pageLayout'), [
       ['facing', 'lsLayFacing', { arrangement: 'facing' }], ['picture_page', 'lsLayPicture', { arrangement: 'picture_page' }],
@@ -133,7 +146,7 @@ export function panel(o) {
       ['one_page_fit', 'lsLayFit', { arrangement: 'one_page', picture_width: 'fit' }], ['booklet', 'lsLayBooklet', { arrangement: 'booklet' }],
     ].map(([k, l, patch]) => ({ k, l: T(l), d: T(l + 'D'), th: thLayout(k), patch })), key, { grid: true, after: extra.join('') }));
   } else if (extra.length) c1.push(sfield(T('pageLayout'), extra.join('')));
-  if (show.includes('page')) {
+  if (show.includes('page') && !epub) {
     const mine = look.page ? (booklet ? opts.sheets : opts.pages).find(p => p.w === look.page.w && p.h === look.page.h) : null;
     const tp = (tpl.settings || {}).page || {};
     const list = [{ k: '', l: T('lsAsTpl'), d: T('lsAsTplPageD'), th: thSize(tp.w || 210, tp.h || 297, booklet), patch: { page: null } }]
@@ -146,7 +159,7 @@ export function panel(o) {
   // Column 2, Pictures & covers: only the kinds of picture this book has.
   const pics = st.pictures || {};
   if (show.includes('main')) {
-    const main = pics.main || 'main', small = pics.small === 'small', noSmall = !show.includes('small') || !has.small || arr === 'picture_text';
+    const main = pics.main || 'main', small = pics.small === 'small', noSmall = !show.includes('small') || !has.small || epub || arr === 'picture_text';
     const list = [['main', 'lsColourPics', 'lsColourPicsD'], ['colouring', 'lsColouringPages', 'lsColouringD']].filter(([k]) => has[k])
       .map(([k, l, d]) => ({ k, l: T(l), d: T(d), on: main === k, th: thPictures(k), patch: { pictures: { main: main === k ? 'none' : k } } }));
     if (!noSmall) list.push({ k: 'small', l: T('smallPictures'), d: T('lsSmallD'), on: small, th: thPictures('small'), patch: { pictures: { small: small ? 'none' : 'small' } } });
@@ -158,23 +171,23 @@ export function panel(o) {
   const co = [];
   if (show.includes('front') && has.cover) co.push({ k: 'front', l: T('lsFrontCover'), d: T('lsAlways'), on: true, fixed: T('lsEveryFront'), th: thCover('front', cv.front, T), extra: tone('front') });
   if (show.includes('back') && has.cover) co.push({ k: 'back', l: T('backCover'), d: T('lsAlways'), on: true, fixed: T('lsEveryBack'), th: thCover('back', cv.back, T), extra: tone('back') });
-  if (kid && has.cover) co.push({ k: 'name', l: T('lsName'), d: T('lsNameD'), on: !!cv.name, th: thCover('name', '', T), patch: { covers: { name: !cv.name } } });
-  co.push({ k: 'belongs', l: T('lsBelongs'), d: T('lsBelongsD'), on: op, th: thCover('belongs', '', T), ...(booklet ? { fixed: T('lsBookletHas') } : { patch: { opening: op ? [] : ['belongs'] } }) });
-  co.push({ k: 'end', l: T('lsEnd'), d: T('lsEndD'), on: cl, th: thCover('end', '', T), ...(booklet ? { fixed: T('lsBookletHas') } : { patch: { closing: cl ? [] : ['end'] } }) });
+  if (!epub && kid && has.cover) co.push({ k: 'name', l: T('lsName'), d: T('lsNameD'), on: !!cv.name, th: thCover('name', '', T), patch: { covers: { name: !cv.name } } });
+  if (!epub) co.push({ k: 'belongs', l: T('lsBelongs'), d: T('lsBelongsD'), on: op, th: thCover('belongs', '', T), ...(booklet ? { fixed: T('lsBookletHas') } : { patch: { opening: op ? [] : ['belongs'] } }) });
+  if (!epub) co.push({ k: 'end', l: T('lsEnd'), d: T('lsEndD'), on: cl, th: thCover('end', '', T), ...(booklet ? { fixed: T('lsBookletHas') } : { patch: { closing: cl ? [] : ['end'] } }) });
   const sum = co.filter(x => x.on).map(x => x.k === 'front' || x.k === 'back' ? T(`ls${x.k === 'front' ? 'Front' : 'Back'}${cv[x.k] === 'line' ? 'Line' : 'Colour'}`) : x.l);
-  c2.push(dd(ui, 'ls-covers', T('lsCovers'), co, '', { multi: true, summary: sum.join(' · ') }));
-  if (kid && has.cover && cv.name) c2.push(sfield(T('lsKid'), `<input class="box" id="ls-kid" maxlength="40" value="${esc(kid.name || '')}" placeholder="${esc(T('lsKidPh'))}" aria-label="${esc(T('lsKid'))}">`));
+  if (co.length) c2.push(dd(ui, 'ls-covers', T('lsCovers'), co, '', { multi: true, summary: sum.join(' · ') }));
+  if (!epub && kid && has.cover && cv.name) c2.push(sfield(T('lsKid'), `<input class="box" id="ls-kid" maxlength="40" value="${esc(kid.name || '')}" placeholder="${esc(T('lsKidPh'))}" aria-label="${esc(T('lsKid'))}">`));
 
   // Column 3, Words: Languages · Text size · Fonts & colours.
   const max = MAXLANG[tplId];
   c3.push(sfield(T('languages'), `<span class="lchips">${langs.map(l => { const sel = on.includes(l.code);
     return `<button class="tchip" aria-pressed="${sel}" data-act="lay-lang" data-code="${esc(l.code)}" ${!sel && max && n >= max ? `disabled title="${esc(T('upToN', { n: max }))}"` : ''}>${sel ? '✓ ' : ''}${esc(l.label)}</button>`; }).join('')}</span>`));
-  if (show.includes('body_pt')) {
+  if (show.includes('body_pt') && !epub) {
     const body = st.body_pt || o.bodyPt || 14, sizes = [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24];
     if (!sizes.includes(body)) sizes.push(body);
     c3.push(sfield(T('textSize'), `<select class="box narrow" data-ls-set="body_pt" aria-label="${esc(T('textSize'))}">${sizes.sort((a, b) => a - b).map(x => `<option value="${x}" ${x === body ? 'selected' : ''}>${x} pt</option>`).join('')}</select>`));
   }
-  c3.push(fontsColours(o, st));
+  if (!epub) c3.push(fontsColours(o, st));
 
   const cols = [['lsPages', c1], ['lsPicCovers', c2], ['lsWords', c3]].filter(([, c]) => c.length);
   return `<div class="setpanel"><div class="sethead"><div class="seth">${esc(T('layoutSettings'))}</div>${o.head || ''}</div>
