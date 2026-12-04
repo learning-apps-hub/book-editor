@@ -123,7 +123,9 @@ export function sceneHtml(d) {
  *  Only a room with his own pictures (slots.guide.<wave|talk|sit>, files
  *  santa-<pose>-<shape>.webp) has the guide: he stands for the tour and sits after it. A room without them (the cartoon fallback)
  *  has no Santa to speak, so no tour. The bubble sits beside him on wide screens and under the room on narrow ones (read.css). */
-export const GUIDE_STOPS = ['shelf', 'read', 'lang', 'voice', 'more'];
+export const GUIDE_STOPS = ['shelf', 'read', 'lang', 'voice', 'more', 'make'];
+/** Each stop's Show me (Owner 4 Dec 13:2x: "Can click on each bubble lead to where to find it"): it opens the real thing he names
+ *  (app.js gd-go), and Next goes on. The welcome and the end have none. */
 function guideHtml(d, at, num) {
   const { T, esc, base, slots } = d, W = slots.wide || {}, H = slots.tall || {}, g = d.guide;
   const GW = W.guide || null, GT = H.guide || null;
@@ -139,14 +141,14 @@ function guideHtml(d, at, num) {
     ? `<div ${at('sc-gd sc-gd-st sc-gd-talk', GW?.talk, GT?.talk)} aria-hidden="true">${pic('talk')}</div><div ${at('sc-gd sc-gd-st sc-gd-wave sc-gd-alt', GW?.wave, GT?.wave)} aria-hidden="true">${pic('wave')}</div>`
     : `<div ${at('sc-gd sc-gd-st sc-gd-wave', GW?.wave, GT?.wave)} aria-hidden="true">${pic('wave')}</div>`;
   const stop = kind === 'stop' ? g.stops[step - 1] : null;
-  const key = { shelf: 'gdShelf', read: 'gdRead', lang: 'gdLang', voice: 'gdVoice', more: g.editor ? 'gdMoreEd' : 'gdMore' }[stop];
+  const key = { shelf: 'gdShelf', read: 'gdRead', lang: 'gdLang', voice: 'gdVoice', more: g.editor ? 'gdMoreEd' : 'gdMore', make: 'gdMake' }[stop];
   const text = kind === 'hi' ? (g.name ? T('gdHi', { name: g.name }) : T('gdHiAnon')) : kind === 'end' ? T('gdEnd') : T(key);
   const say = kind === 'hi' ? 'gdHiAnon' : kind === 'end' ? 'gdEnd' : key;
   const snd = g.snd == null ? '' : `<button class="gd-snd" data-act="gd-snd" aria-pressed="${g.snd}" aria-label="${esc(T('gdSound'))}" title="${esc(T('gdSound'))}">${g.snd ? ICON.snd : ICON.mute}</button>`;
   const btns = kind === 'hi'
     ? `<button class="rd-chip on" data-act="gd-show" data-gdf>${esc(T('gdShow'))}</button><button class="rd-chip" data-act="gd-sit">${esc(T('gdLater'))}</button>`
     : kind === 'end' ? `<button class="rd-chip on" data-act="gd-sit" data-gdf>${esc(T('gdBye'))}</button>`
-    : `<button class="rd-chip on" data-act="gd-next" data-gdf>${esc(T('gdNext'))}</button>`;
+    : `<button class="rd-chip" data-act="gd-go" data-k="${esc(stop)}">${esc(T('gdGo'))}</button><button class="rd-chip on" data-act="gd-next" data-gdf>${esc(T('gdNext'))}</button>`;
   const lead = snd + (kind === 'stop' ? `<span class="gd-n">${esc(T('gdCount', { n: step, m }))}</span>` : '');
   // beside him on wide screens: on his right if a third of the room is free there, else on his left
   const sw = standW || { x: 50, y: 30, w: 10, h: 40 }, right = num(sw.x) + num(sw.w), onRight = 100 - right >= 30;

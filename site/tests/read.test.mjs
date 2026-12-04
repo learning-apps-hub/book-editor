@@ -101,7 +101,11 @@ eq(/class="sc-p sc-toy sc-ow" style="--x:31%;[^"]*" data-act="rd-open" data-k="m
   const cartoon = G({ at: 0 }, { wide: { santa: { x: 59, y: 49, w: 8, h: 19 } }, tall: {} });
   eq(cartoon.includes('gd-') || cartoon.includes('sc-gd'), false, 'a room without his pictures (cartoon fallback): no guide');
   eq(R.sceneHtml({ T: TG, esc, id: 'x', base: 't/', slots: gs, books: [] }).includes('gd-'), false, 'no guide data → no Santa');
-  eq(R.GUIDE_STOPS.join(), 'shelf,read,lang,voice,more', 'the stops, in the order of the app\'s jobs');
+  eq(R.GUIDE_STOPS.join(), 'shelf,read,lang,voice,more,make', 'the stops, in the order of the app\'s jobs; Make a book last (Owner 4 Dec)');
+  eq(/data-act="gd-go" data-k="shelf">gdGo<\/button><button class="rd-chip on" data-act="gd-next"/.test(s1), true, 'a stop: Show me (opens the thing), then Next');
+  eq(G({ at: 0 }).includes('gd-go') || G({ at: 6 }).includes('gd-go'), false, 'welcome and the end: no Show me');
+  const mk = R.sceneHtml({ T: TG, esc, id: 'x', base: 't/', slots: gs, books: [], guide: { stops: [...stops, 'make'], editor: true, at: 6 } });
+  eq(mk.includes('data-stop="make"') && mk.includes('gdMake') && mk.includes('data-k="make"') && mk.includes('gdCount[6,6]'), true, 'the Make-a-book stop: its words and its Show me');
   // his voice (Owner's picks 4 Dec): the clip the bubble names; the speaker button only where his language has clips
   eq(hi.includes('gd-snd') || G({ at: 1, snd: null }).includes('gd-snd'), false, 'no clips for this language → no speaker button, bubbles only');
   const v0 = G({ at: 0, snd: true });
@@ -152,7 +156,7 @@ eq(R.homeHtml({ T, esc, books: [], scene: '<section class="sc-scene"></section>'
   const dir = new URL('../themes/xmas-real/voice/', import.meta.url), man = JSON.parse(await readFile(new URL('voice.json', dir), 'utf8'));
   const themes = JSON.parse(await readFile(new URL('../themes/themes.json', import.meta.url), 'utf8')).themes;
   eq(themes.find(t => t.id === 'xmas-real').voice, 'voice/voice.json', 'the lifelike room names its voice');
-  const keys = ['gdHiAnon', 'gdShelf', 'gdRead', 'gdLang', 'gdVoice', 'gdMore', 'gdMoreEd', 'gdEnd'];
+  const keys = ['gdHiAnon', 'gdShelf', 'gdRead', 'gdLang', 'gdVoice', 'gdMore', 'gdMoreEd', 'gdMake', 'gdEnd'];
   eq(Object.keys(man.clips).sort(), ['en', 'zh'], 'his voice: English (John) and Chinese (Chaowen), the Owner\'s picks');
   for (const [l, c] of Object.entries(man.clips)) for (const k of keys) {
     eq(c[k]?.text, UI[l][k], `${l} ${k}: the clip says the bubble's current words (else run tools/make_santa_voice.py)`);

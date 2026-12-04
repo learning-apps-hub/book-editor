@@ -19,7 +19,7 @@ import argparse, hashlib, json, os, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.path.normpath(os.path.join(HERE, '..', 'site'))
 VOICES = {'en': 'en_US-john-medium', 'zh': 'zh_CN-chaowen-medium'}
-KEYS = ['gdHiAnon', 'gdShelf', 'gdRead', 'gdLang', 'gdVoice', 'gdMore', 'gdMoreEd', 'gdEnd']
+KEYS = ['gdHiAnon', 'gdShelf', 'gdRead', 'gdLang', 'gdVoice', 'gdMore', 'gdMoreEd', 'gdMake', 'gdEnd']
 # What the bubble shows is not always what a voice can say: ⋯ and Aa are buttons, and the Chinese voice drops Latin
 # letters (checked with phonemize, 4 Dec). The bubble keeps its words; only the spoken line changes.
 SAY = {
