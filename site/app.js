@@ -441,7 +441,12 @@ async function loadTakes(id, again = false) {
   if (VC.takes[id] && !again) return;
   VC.takes[id] ||= {};
   // No IndexedDB (a private window) or the store blocked by another tab: nothing shown as recorded; the next page turn tries again
-  try { VC.takes[id] = { ...await VoiceIO.takes(id), ...VC.takes[id] }; delete VC.tkFail[id]; } catch { VC.tkFail[id] = true; return; }
+  try {
+    const fresh = await VoiceIO.takes(id);
+    // A forced refresh is used when revisiting Preview. Let the other tab's committed take replace this tab's stale cache.
+    VC.takes[id] = again ? fresh : { ...fresh, ...VC.takes[id] };
+    delete VC.tkFail[id];
+  } catch { VC.tkFail[id] = true; return; }
   if (S.route.view === 'read' && S.route.id === id) render();
 }
 /** Pages of one language whose take is not confirmed kept on this device (B8 …8114): they say so and offer Try again. */
