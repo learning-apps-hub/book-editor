@@ -58,7 +58,7 @@ const S = {
     voices: {}, pick: {}, blobs: {}, who: false, send: null, ask: false },   // PR 2b: this book's voices on the server, Send / Remove
   theme: null, toyBusy: null, guide: null, gdFresh: false, gdSaid: null,                    // { id, base, slots, voice } while a holiday scene is on (loadTheme); toyBusy: book id
   route: { view: 'library' },
-  shelf: null, folders: [], shelfError: null, covers: {},      // shelf: book records from this device
+  shelf: null, folders: [], shelfError: null, covers: {}, libPic: {},      // shelf: book records from this device
   adding: null,                                                // { id, n, m } while a book is copied in
   mine: null,                                                  // { id, rec, urls } the shelf book being read
   home: (() => { try { return { view: 'shelves', sort: 'changed', filter: 'all', ...JSON.parse(store.get('be.home')) }; } catch { return { view: 'shelves', sort: 'changed', filter: 'all' }; } })(),
@@ -105,7 +105,8 @@ async function loadLibrary() {
     try {
       const lib = await getJson(L.base + 'library.json');
       checkFormat(lib, 'book-editor-library');
-      Object.assign(S, { lib, libBase: L.base, sample: L.sample });
+      Object.assign(S, { lib, libBase: L.base, sample: L.sample, libPic: {} });
+      shelfPics();
       return render();
     } catch (e) {
       if (e instanceof TooNew) { S.libError = 'tooNew'; return render(); }
@@ -113,6 +114,16 @@ async function loadLibrary() {
       S.libError = 'loadFail'; return render();
     }
   }
+}
+// A Library book shared without a front cover (its entry has no `cover`) still shows a picture on the shelf, never its
+// name in big letters (Owner 4 Dec 12:17): its first page's picture, from its book.json. Books shared since carry it in `cover`.
+async function shelfPics() {
+  const lib = S.lib, base = S.libBase;
+  await Promise.all(lib.books.filter(b => !b.cover).map(async b => {
+    const dir = base + encodeURIComponent(b.id) + '/';
+    try { const p = Read.shelfPicture(await getJson(dir + 'book.json')); if (p && S.lib === lib) S.libPic[b.id] = dir + p; } catch { /* the name shows */ }
+  }));
+  if (S.lib === lib && Object.keys(S.libPic).length) render();
 }
 async function loadBook(id) {
   if (S.books[id] && !S.books[id].error) return;
@@ -300,7 +311,7 @@ function readHome() {
       // The book's toy in the holiday scene: admins only, on the real Library (v0.12.0 B5, Owner 2 Dec: "a Nutcracker toy … in the background")
       ...(S.acct?.role === 'admin' && !S.sample ? [{ act: 'toy-set', icon: 'toy', label: T(b.toy ? 'toyChange' : 'toySet'), sub: T('toySub'), disabled: !!S.toyBusy },
         ...(b.toy ? [{ act: 'toy-remove', icon: 'close', label: T('toyRemove'), disabled: !!S.toyBusy }] : [])] : [])];
-    return { id: b.id, title, cover: b.cover && S.libBase + b.cover, toy: b.toy && S.libBase + b.toy, langs, isNew: Read.isNew(b, S.places), menu,
+    return { id: b.id, title, cover: b.cover ? S.libBase + b.cover : S.libPic[b.id] || '', toy: b.toy && S.libBase + b.toy, langs, isNew: Read.isNew(b, S.places), menu,
       at: p && p.at >= 1 && p.at <= p.m ? p.at : 0 };
   };
   const books = lib.map(view);

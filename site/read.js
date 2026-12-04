@@ -55,6 +55,18 @@ export function pickKeep(books, places, now = Date.now()) {
 }
 export const isNew = (b, places, now = Date.now()) => !places?.[b.id] && !!b.shared && now - Date.parse(b.shared) < NEW_DAYS * 864e5;
 
+/** The shelf picture of a book.json (Owner 4 Dec: "the cover picture would be sufficient"): its front cover, else its
+ *  first page's picture (colour, small, then colouring); null when it has none. Same rule as server/library.js shelfPicture. */
+export function shelfPicture(book) {
+  const P = book?.pictures || {};
+  if (typeof P.covers?.front === 'string') return P.covers.front;
+  for (const t of ['colour', 'small', 'colouring']) {
+    const k = Object.keys(P[t] || {}).filter(n => typeof P[t][n] === 'string').sort((a, b) => Number(a) - Number(b))[0];
+    if (k !== undefined) return P[t][k];
+  }
+  return null;
+}
+
 /** The holiday theme on today: the first whose from–to dates (MM-DD, may run over New Year) cover the date, else null. */
 export function pickTheme(themes, date = new Date()) {
   const md = (date.getMonth() + 1) * 100 + date.getDate();
