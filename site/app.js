@@ -238,6 +238,8 @@ function onRoute() {
     Object.assign(S, { pop: null, delC: null, editC: null, sendAsk: null });
   }
   if (GAL.id && !(r.view === 'book' && r.id === GAL.id && r.tab === 'layout')) galleryClose();   // left the Layout tab: nothing stays tried
+  // Each visit to the Layout tab reads the book's voices again, so the Preview follows ones recorded on another device (Larry, PR #51)
+  if (r.view === 'book' && r.tab === 'layout' && (prev.view !== 'book' || prev.tab !== 'layout' || prev.id !== r.id)) delete EPV.asked[r.id];
   if (r.view === 'book' && r.tab === 'story') S.scene[r.id] = r.n;
   if (r.view === 'book' && !S.me && !S.nameSheet) openId();
   if (r.view !== 'book') S.nameSheet = false;
@@ -801,7 +803,7 @@ async function abMake(id, opts = null) {
   S.ab = { id, tok, opts, step: 'making', n: 0, m: 0, who: '', langs: [] };
   if (lay) {                                    // the Layout tab has not read this book's voices yet
     render();
-    await Promise.all([loadTakes(id), loadVoices(id)]).catch(() => {});
+    await Promise.all([loadTakes(id, true), loadVoices(id, true)]).catch(() => {});
     if (!live()) return;
   }
   const heard = own ? ownTakes(id) : heardTakes(id), v = own ? { vid: ME_V } : pickedVoice(id);
@@ -829,7 +831,7 @@ async function abMake(id, opts = null) {
     const info = Epub.plan({ story, shown, heard, playable, noTitle: !titlesOn() });
     if (!info.pages.length && !lay) { S.ab = { ...S.ab, step: 'none', info }; return render(); }
     const quiet = !info.pages.length;           // the Layout tab's file goes out all the same, without sound
-    const pics = { pages: {} };
+    const pics = { pages: {} }, nopic = [];
     for (const [which, path] of want) {
       let bytes;
       if (lay) {                                // the shelf's own copy of the picture; one that is gone leaves its page without
@@ -842,7 +844,7 @@ async function abMake(id, opts = null) {
       }
       if (!live()) return;
       const pic = bytes && { path: `img/${which === 'front' || which === 'back' ? which : 'p' + which}.${(path.split('.').pop() || 'jpg').toLowerCase()}`, bytes };
-      if (!pic) { step(); continue; }
+      if (!pic) { if (typeof which === 'number') nopic.push(which); step(); continue; }   // named in the sheet (Larry, PR #51)
       if (which === 'front' || which === 'back') pics[which] = pic; else pics.pages[which] = pic;
       step();
     }
@@ -852,7 +854,7 @@ async function abMake(id, opts = null) {
       labels: { cover: T('rdCover'), page: n => T('rdPage', { n, m: story.length }), play: T('abPlay') }, modified: new Date().toISOString().replace(/\.\d+Z$/, 'Z') });
     const blob = new Blob([zipStore(files)], { type: 'application/epub+zip' });
     if (!live()) return;
-    Object.assign(S.ab, { step: 'ready', info, blob, quiet, name: fileSafe(`${title}${narrator && !quiet ? ` (${narrator})` : ''}`) + '.epub' });
+    Object.assign(S.ab, { step: 'ready', info, blob, quiet, nopic, name: fileSafe(`${title}${narrator && !quiet ? ` (${narrator})` : ''}`) + '.epub' });
   } catch { if (!live()) return; S.ab.step = 'fail'; }
   render();
 }
@@ -915,6 +917,7 @@ function abSheet() {
     // No sound in the file: no voice at all (say so), or one Apple Books cannot play (name those pages, as the reader's sheet does).
     body = A.quiet && !I.silent.length ? `<p class="abnote" id="ab-quiet">${esc(T('abQuiet'))}</p>`
       : note(I.silent, 'abSilent1', 'abSilentN') + (A.quiet ? '' : note(I.missing, 'rdVcMissing1', 'rdVcMissingN'));
+    body += note(A.nopic, 'abNoPic1', 'abNoPicN');
     acts = close('cancel') + `<button class="btn primary bigbtn" data-act="ab-save">${esc(T('abOpen'))}</button>`;
   }
   return `<div class="sheetbox" data-act="ab-close"><section class="card absheet" role="dialog" aria-modal="true" aria-labelledby="abh" data-stop="1">
@@ -1904,8 +1907,8 @@ function mountLayoutPreview() {
   if ((!TB.kit() || !LS.options()) && !PV.kitAsked) { PV.kitAsked = true; Promise.all([TB.loadKit(), LS.loadOptions()]).then(render, e => { PV.kitAsked = false; console.warn('templates kit', e); }); }
   const data = layoutData(rec), target = layoutTarget(rec);
   if (data.single && !EPV.asked[rec.id]) {    // an ePUB layout: this book's voice, for the cover's ▶ and the Export sheet
-    EPV.asked[rec.id] = true;
-    Promise.all([loadTakes(rec.id), loadVoices(rec.id)]).then(() => { if (S.mine?.rec === rec && S.route.tab === 'layout') render(); }, () => {});
+    EPV.asked[rec.id] = true;                 // read again on each visit: voices recorded on another device since show up
+    Promise.all([loadTakes(rec.id, true), loadVoices(rec.id, true)]).then(() => { if (S.mine?.rec === rec && S.route.tab === 'layout') render(); }, () => {});
   }
   const key = JSON.stringify([rec.id, target, layoutSettings(rec), rec.edits || [], data.pending ? 'wait' : data.error ? 'error' : data.single ? EPV.key : TB.idOf(target) ? TPL.key : '']);
   if (!PV.host) {
@@ -2658,7 +2661,11 @@ document.addEventListener('compositionend', () => {
 });
 // Leaving the page (closing the tab, switching app on a phone): save now.
 window.addEventListener('pagehide', flushSave);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') return flushSave();
+  // back on the Layout tab (perhaps after recording on another device): read the voices again
+  if (S.route.view === 'book' && S.route.tab === 'layout' && S.mine?.rec) { delete EPV.asked[S.mine.rec.id]; render(); }
+});
 
 // Read: swipe sideways to turn the page; re-check the story fit when a picture finishes loading.
 let touchX = null, touchY = null;
