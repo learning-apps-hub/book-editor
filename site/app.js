@@ -1655,9 +1655,18 @@ function galleryClick(rec, a, k) {
   if (a === 'tpl-kind') { GAL.kind = GAL_KINDS.some(([x]) => x === k) ? k : 'all'; render(); return true; }
   if (a === 'xt-pick' && GAL.id === rec.id && knownTarget(k, rec)) {
     // A second tap on the same tile soon after = Select (our own timer: the first tap re-draws the tile, so dblclick may be lost).
-    const now = Date.now(), twice = GAL.lastK === k && now - GAL.lastAt < 500;
-    Object.assign(GAL, { try: k, lastK: k, lastAt: now });
-    if (twice) gallerySelect(rec); else render();
+    // The window starts when the first tap's work is done: trying a template can keep the page busy for a second or more
+    // (the Preview is laid out), and a second tap made meanwhile only arrives after it.
+    // So a second tap on that tile counts while its layout is still being made, and for 500 ms after it shows.
+    const twice = GAL.lastK === k && (GAL.making || Date.now() - GAL.lastAt < 500);
+    Object.assign(GAL, { try: k, lastK: k, making: false });
+    if (twice) { gallerySelect(rec); return true; }
+    render(); GAL.lastAt = Date.now();
+    const made = !TPL.data && !TPL.error && TPL.busy;
+    if (made) {
+      GAL.making = true;
+      made.catch(() => {}).finally(() => { if (GAL.lastK === k && GAL.making) Object.assign(GAL, { making: false, lastAt: Date.now() }); });
+    }
     return true;
   }
   return false;
