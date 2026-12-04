@@ -452,7 +452,7 @@ async function keepTake(id, l, at, take) {
   render();
 }
 function voiceRoute(prev, r) {
-  if (S.ab && !(r.view === 'read' && r.id === S.ab.id)) S.ab = null;                       // Apple Books sheet: only over its book
+  if (S.ab && !((r.view === 'read' || (r.view === 'book' && S.ab.opts?.lay)) && r.id === S.ab.id)) S.ab = null;                       // Apple Books sheet: only over its book
   if (VC.run && !(r.view === 'read' && r.id === VC.run.id && r.at === VC.run.at)) dropRun();   // turned the page or left: the take goes
   if (!(r.view === 'read' && prev.view === 'read' && r.id === prev.id)) { stopListen(); if (VC.on) recOff(); }
   else if (VC.play && r.at !== VC.play.at) {
@@ -765,22 +765,47 @@ const ownTakes = id => ({ ...remoteTakes(id, myServer(id)), ...(VC.takes[id] || 
 const abOwnCan = (id, l) => appleDevice() && hasVoiceIn(ownTakes(id), [l]);
 const abPlayable = codec => codec === 'mp4a' || (!!globalThis.BE_TEST_ANY_MP4 && !!codec);   // the QA's Chromium has no AAC encoder
 const fileSafe = s => String(s).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'book';
-async function abMake(id, opts = null) {   // opts = { own: true, langs: [l] }: my voice in that language (record mode's The End)
-  const B = S.books[id];
+/** The shelf book as its ePUB layout shows it (Layout tab, Format = EPUB; row …8157): the words with her changes, the
+ *  layout's languages, its pictures (colour, colouring or none) and covers (colour or line art). want = [[which, path]]. */
+function laySource(rec, target = layoutTarget(rec)) {
+  const st = layoutSettings(rec, target), eff = LS.effective(TB.template(baseId(rec, target)), st.look);
+  const story = rec.story.map(s => ({ number: s.number,
+    title: Object.fromEntries(rec.book.languages.map(l => [l, Work.value(rec, s.number, 'title', l)])),
+    text: Object.fromEntries(rec.book.languages.map(l => [l, Work.value(rec, s.number, 'text', l)])) }));
+  const P = rec.book.pictures || {}, cv = eff.covers || {}, want = [];
+  const main = (eff.pictures || {}).main || (eff.picture_style === 'lineart' ? 'colouring' : 'main');
+  const front = (cv.front === 'line' && P.lineart?.front) || P.covers?.front, back = (cv.back === 'line' && P.lineart?.back) || P.covers?.back;
+  if (front) want.push(['front', front]);
+  story.forEach((s, i) => { const k = String(s.number), p = main === 'none' ? null : main === 'colouring' ? P.colouring?.[k] : P.colour?.[k]; if (p) want.push([i + 1, p]); });
+  if (back) want.push(['back', back]);
+  return { book: rec.book, story, shown: st.languages.filter(l => rec.book.languages.includes(l)), want };
+}
+// opts = { own: true, langs: [l] }: my voice in that language (record mode's The End); { lay: true }: the shelf book in
+// its ePUB layout (the Layout tab's Export), with the voice Listen plays for it, or without sound when it has none.
+async function abMake(id, opts = null) {
+  const lay = !!opts?.lay, rec = lay && S.mine?.rec?.id === id ? S.mine.rec : null, B = lay ? rec && laySource(rec) : S.books[id];
   if (!B?.story) return;
-  const own = !!opts?.own, tok = {}, story = B.story, shown = own ? opts.langs : shownOf(id);
+  const own = !!opts?.own, tok = {}, story = B.story, shown = lay ? B.shown : own ? opts.langs : shownOf(id);
+  const live = () => S.ab?.tok === tok;
+  S.ab = { id, tok, opts, step: 'making', n: 0, m: 0, who: '', langs: [] };
+  if (lay) {                                    // the Layout tab has not read this book's voices yet
+    render();
+    await Promise.all([loadTakes(id), loadVoices(id)]).catch(() => {});
+    if (!live()) return;
+  }
   const heard = own ? ownTakes(id) : heardTakes(id), v = own ? { vid: ME_V } : pickedVoice(id);
   const narrator = !v ? '' : v.vid === ME_V ? acctName() || S.me?.nick || '' : v.name || '';
-  const live = () => S.ab?.tok === tok;
-  S.ab = { id, tok, opts, step: 'making', n: 0, m: 0, who: v?.vid === ME_V ? T('rdVcMe') : narrator || T('someone'),
-    langs: shown.filter(l => hasVoiceIn(heard, [l])).map(l => langName(l, B.book.languageNames)) };
+  Object.assign(S.ab, { who: !v ? '' : v.vid === ME_V ? T('rdVcMe') : narrator || T('someone'),
+    langs: shown.filter(l => hasVoiceIn(heard, [l])).map(l => langName(l, B.book.languageNames)) });
   render();
   try {
     const keys = Object.keys(heard).filter(k => { const l = langOfKey(k), n = +k.slice(l.length + 1); return shown.includes(l) && n >= 1 && n <= story.length; });
-    const P = B.book.pictures || {}, want = [];
-    if (P.covers?.front) want.push(['front', P.covers.front]);
-    story.forEach((s, i) => { const k = String(s.number), p = P.colour?.[k] || P.small?.[k] || P.colouring?.[k]; if (p) want.push([i + 1, p]); });
-    if (P.covers?.back) want.push(['back', P.covers.back]);
+    const P = B.book.pictures || {}, want = lay ? B.want : [];
+    if (!lay) {
+      if (P.covers?.front) want.push(['front', P.covers.front]);
+      story.forEach((s, i) => { const k = String(s.number), p = P.colour?.[k] || P.small?.[k] || P.colouring?.[k]; if (p) want.push([i + 1, p]); });
+      if (P.covers?.back) want.push(['back', P.covers.back]);
+    }
     S.ab.m = keys.length + want.length; render();
     const step = () => { if (live()) { S.ab.n++; render(); } };
     const audio = {}, playable = new Set();
@@ -791,24 +816,32 @@ async function abMake(id, opts = null) {   // opts = { own: true, langs: [l] }: 
       step();
     }
     const info = Epub.plan({ story, shown, heard, playable, noTitle: !titlesOn() });
-    if (!info.pages.length) { S.ab = { ...S.ab, step: 'none', info }; return render(); }
+    if (!info.pages.length && !lay) { S.ab = { ...S.ab, step: 'none', info }; return render(); }
+    const quiet = !info.pages.length;           // the Layout tab's file goes out all the same, without sound
     const pics = { pages: {} };
     for (const [which, path] of want) {
-      const r = await fetch(B.dir + path, { credentials: 'same-origin' });
-      if (!r.ok) throw new Error('pic-' + r.status);
-      const bytes = new Uint8Array(await r.arrayBuffer());
+      let bytes;
+      if (lay) {                                // the shelf's own copy of the picture; one that is gone leaves its page without
+        const blob = await Shelf.file(id, path);
+        bytes = blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+      } else {
+        const r = await fetch(B.dir + path, { credentials: 'same-origin' });
+        if (!r.ok) throw new Error('pic-' + r.status);
+        bytes = new Uint8Array(await r.arrayBuffer());
+      }
       if (!live()) return;
-      const pic = { path: `img/${which === 'front' || which === 'back' ? which : 'p' + which}.${(path.split('.').pop() || 'jpg').toLowerCase()}`, bytes };
+      const pic = bytes && { path: `img/${which === 'front' || which === 'back' ? which : 'p' + which}.${(path.split('.').pop() || 'jpg').toLowerCase()}`, bytes };
+      if (!pic) { step(); continue; }
       if (which === 'front' || which === 'back') pics[which] = pic; else pics.pages[which] = pic;
       step();
     }
     const { size, cuts } = abMeasure(story, shown, pics, heard);
     const title = titleOf(B.book.titles, B.book.languages, shown[0]);
-    const files = Epub.epubFiles({ bookId: id, vid: v?.vid || '', title, shown, story, takes: heard, audio, pics, cuts, size, narrator,
+    const files = Epub.epubFiles({ bookId: id, vid: v?.vid || '', title, shown, story, takes: heard, audio, pics, cuts, size, narrator: quiet ? '' : narrator,
       labels: { cover: T('rdCover'), page: n => T('rdPage', { n, m: story.length }), play: T('abPlay') }, modified: new Date().toISOString().replace(/\.\d+Z$/, 'Z') });
     const blob = new Blob([zipStore(files)], { type: 'application/epub+zip' });
     if (!live()) return;
-    Object.assign(S.ab, { step: 'ready', info, blob, name: fileSafe(`${title}${narrator ? ` (${narrator})` : ''}`) + '.epub' });
+    Object.assign(S.ab, { step: 'ready', info, blob, quiet, name: fileSafe(`${title}${narrator && !quiet ? ` (${narrator})` : ''}`) + '.epub' });
   } catch { if (!live()) return; S.ab.step = 'fail'; }
   render();
 }
@@ -851,7 +884,10 @@ async function abSave() {
 function abSheet() {
   const A = S.ab;
   if (!A) return '';
-  const I = A.info, what = [A.who, A.langs.join(', '), I ? T('abPages', { n: I.pages.length, m: I.pages.length + I.silent.length + I.missing.length }) : ''].filter(Boolean).join(' · ');
+  const I = A.info, lay = !!A.opts?.lay, rec = lay && S.mine?.rec?.id === A.id ? S.mine.rec : null;
+  // The Layout tab's file with no voice in it: the languages it shows, and a line that it has no sound yet.
+  const what = A.quiet ? (rec ? layoutSettings(rec).languages.map(l => langName(l, rec.book.languageNames)).join(', ') : '')
+    : [A.who, A.langs.join(', '), I ? T('abPages', { n: I.pages.length, m: I.pages.length + I.silent.length + I.missing.length }) : ''].filter(Boolean).join(' · ');
   const note = (list, one, many) => list?.length ? `<p class="abnote">${esc(T(list.length === 1 ? one : many, { list: listText(list) }))}</p>` : '';
   let body = '', acts;
   const close = label => `<button class="btn bigbtn" data-act="ab-close">${esc(T(label))}</button>`;
@@ -865,11 +901,13 @@ function abSheet() {
     body = `<p role="status">${esc(T('abNone'))}</p>`;
     acts = close('done');
   } else {
-    body = note(I.silent, 'abSilent1', 'abSilentN') + note(I.missing, 'rdVcMissing1', 'rdVcMissingN');
+    // No sound in the file: no voice at all (say so), or one Apple Books cannot play (name those pages, as the reader's sheet does).
+    body = A.quiet && !I.silent.length ? `<p class="abnote" id="ab-quiet">${esc(T('abQuiet'))}</p>`
+      : note(I.silent, 'abSilent1', 'abSilentN') + (A.quiet ? '' : note(I.missing, 'rdVcMissing1', 'rdVcMissingN'));
     acts = close('cancel') + `<button class="btn primary bigbtn" data-act="ab-save">${esc(T('abOpen'))}</button>`;
   }
   return `<div class="sheetbox" data-act="ab-close"><section class="card absheet" role="dialog" aria-modal="true" aria-labelledby="abh" data-stop="1">
-    <h2 id="abh">${esc(T('abBtn'))}</h2><p class="abwhat">${esc(what)}</p>${body}
+    <h2 id="abh">${esc(T(lay ? 'lsFmtEpub' : 'abBtn'))}</h2><p class="abwhat">${esc(what)}</p>${body}
     <div class="sheetacts">${acts}</div>${A.step === 'ready' ? `<p class="tiny muted abhow">${esc(T(iosSafari() ? 'abHow' : 'abHowDl'))}</p>` : ''}</section></div>`;
 }
 
@@ -1451,8 +1489,37 @@ function layoutData(rec) {
     title: Object.fromEntries(rec.book.languages.map(l => [l, Work.value(rec, s.number, 'title', l)])),
     text: Object.fromEntries(rec.book.languages.map(l => [l, Work.value(rec, s.number, 'text', l)])) }));
   const languageMeta = Object.fromEntries(rec.book.languages.map(l => [l, langName(l, rec.book.languageNames)]));
-  if (TB.idOf(target)) return templateData(rec, target, settings, story, languageMeta);
+  if (TB.idOf(target)) return layoutFormat(rec, target) === 'epub' ? epubData(rec, target) : templateData(rec, target, settings, story, languageMeta);
   return Layout.buildLayout({ book: rec.book, story, settings, urls: S.mine?.urls || {}, languageMeta });
+}
+// Format = EPUB (Owner 4 Dec, row …8157): the layout makes the Apple Books file (epub.js) in place of a PDF. The Preview
+// shows the file's own screens: its markup and stylesheet at the size the pages were measured to fit (once per change).
+const layoutFormat = (rec, target = layoutTarget(rec)) => {
+  const id = target !== 'changes' && baseId(rec, target), tpl = id && TB.template(id);
+  return tpl && LS.hasFormat(id) ? LS.formatOf(LS.effective(tpl, layoutSettings(rec, target).look)) : 'pdf';
+};
+const EPV = { key: '', data: null, asked: {} };
+const EPV_CSS = '.bd{flex:none;position:relative;box-shadow:0 1mm 5mm rgba(0,0,0,.22)}.bd.pg{background:#FFFDF8}';
+const epubDiv = body => body.replace(/^<body class="/, '<div class="bd ').replace(/<\/body>$/, '</div>');
+function epubData(rec, target) {
+  const src = laySource(rec, target), urls = S.mine?.urls || {}, heard = VC.takes[rec.id] ? heardTakes(rec.id) : {};
+  const pics = { pages: {} };
+  for (const [which, path] of src.want) {
+    if (!urls[path]) continue;
+    if (which === 'front' || which === 'back') pics[which] = { path: urls[path] }; else pics.pages[which] = { path: urls[path] };
+  }
+  const voiced = hasVoiceIn(heard, src.shown);
+  const key = JSON.stringify([rec.id, target, src.shown, src.story, src.want.map(([w, p]) => [w, urls[p] || '']), voiced,
+    Object.keys(heard).filter(k => heard[k].noTitle === true), S.ui]);
+  if (EPV.key !== key) {
+    const { size, cuts } = abMeasure(src.story, src.shown, pics, heard);
+    const o = { title: titleOf(rec.book.titles, rec.book.languages, src.shown[0]), lang: src.shown[0], play: voiced ? T('abPlay') : '' };
+    const pages = Epub.sheets(src.story, src.shown, pics, cuts, heard).map((sh, i) => ({ kind: sh.kind, no: i + 1,
+      spread: sh.kind === 'cover' ? 0 : sh.kind === 'back' ? -1 : src.story[sh.n - 1].number, html: epubDiv(Epub.bodyHtml(sh, o)) }));
+    const css = Epub.css(size).replace(/html, body \{/, '.bd {').replace(/\nbody \{/, '\n.bd {') + EPV_CSS;
+    Object.assign(EPV, { key, data: { widthMm: Epub.W * 25.4 / 96, heightMm: Epub.H * 25.4 / 96, single: true, size, pages, sheets: null, css, missingTitles: [] } });
+  }
+  return EPV.data;
 }
 // A template layout is made in the background (pictures decoded and prepared, text measured): the last one is kept,
 // and until it is ready the Layout tab shows a waiting note in its place ({pending}), or {error} when it failed.
@@ -1612,6 +1679,7 @@ async function mineDelete(rec) {
 }
 
 function layoutNote(target, rec) {
+  if (target !== 'changes' && layoutFormat(rec, target) === 'epub') return T('noteEpub', { name: targetName(target, rec) });
   return target === 'changes' ? T('noteChanges') : T('noteTemplate', { name: targetName(target, rec) });
 }
 
@@ -1721,7 +1789,7 @@ function tplThumb(target, art, rec) {
   const defs = c => `<defs>${c}<filter id="tl${n}"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="linear" slope="2.4" intercept="-.55"/><feFuncG type="linear" slope="2.4" intercept="-.55"/><feFuncB type="linear" slope="2.4" intercept="-.55"/></feComponentTransfer></filter>
     <linearGradient id="tg${n}" x1="0" x2="1"><stop offset=".82" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".16"/></linearGradient>
     <linearGradient id="th${n}" x1="1" x2="0"><stop offset=".82" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></linearGradient></defs>`;
-  if (from === 'tv' || st.arrangement === 'one_page') {          // one widescreen page: picture left, text beside it
+  if (from === 'tv' || st.arrangement === 'one_page' || (LS.hasFormat(from) && LS.formatOf(st) === 'epub')) {   // one widescreen page (an ePUB screen too): picture left, text beside it
     const x = 10, y = 14, w = 140, h = 78.8;
     return svg(defs(clip(x, y, w * .58, h)) + `<rect x="${x - 3}" y="${y - 3}" width="${w + 6}" height="${h + 6}" rx="4" fill="#2E2B28"/><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#FFFDF8"/>`
       + pic(x, y, w * .58, h) + lines(x + w * .63, y + 14, w * .33, 5) + `<rect x="${W / 2 - 14}" y="${y + h + 3}" width="28" height="3" rx="1.5" fill="#2E2B28"/>`);
@@ -1750,7 +1818,7 @@ function layoutView(rec) {
   const missing = Object.fromEntries(data.missingTitles.map(x => [x.spread, x.languages]));
   const exportLabel = S.exporting ? T('making') : target === 'changes' ? T(rec.sent ? (rec.sent.via === 'inbox' ? 'saveCopy' : 'saveAgain') : 'sendBack') : T('exportA');
   const card = `<section class="card xcard"><div class="xline">${templateLine(rec, target)}<div class="xrow">
-    <button class="btn primary" data-act="layout-export" ${S.exporting || data.error ? 'disabled aria-busy="true"' : ''}>${esc(exportLabel)}</button></div></div>${galleryView(rec, target)}
+    <button class="btn primary" data-act="layout-export" ${S.exporting || data.error ? 'disabled aria-busy="true"' : data.single && !appleDevice() ? 'disabled' : ''}>${esc(exportLabel)}</button></div></div>${galleryView(rec, target)}
     <div class="xnote" role="note"><span class="xi" aria-hidden="true">i</span><div>${esc(layoutNote(target, rec))}</div></div>
     ${layoutSettingsPanel(rec, target, st)}</section>`;
   const jump = `<div class="side"><div class="eyebrow">${esc(T('jumpTo').toLocaleUpperCase(S.ui))}</div><div class="spreadgrid" id="pv-jump">
@@ -1795,8 +1863,8 @@ function previewMarkup(data) {
 function fitLayoutPreview() {
   const book = PV.host?.shadowRoot.querySelector('.book');
   if (!book || !PV.data) return;
-  const small = S.pvSize === 'small', sheets = !!PV.data.sheets, cols = small ? (sheets ? 2 : 3) : 1;
-  const unit = (sheets ? 2 : 2) * PV.data.widthMm + (sheets ? 0 : 4);
+  const small = S.pvSize === 'small', sheets = !!PV.data.sheets, single = !!PV.data.single, cols = small ? (sheets || single ? 2 : 3) : 1;
+  const unit = single ? PV.data.widthMm : 2 * PV.data.widthMm + (sheets ? 0 : 4);   // an ePUB screen is one wide page, not a pair
   const pairPx = (cols * unit + 12 + (cols - 1) * 9) * 96 / 25.4;
   book.style.setProperty('--cols', cols); book.style.setProperty('--z', Math.max(.05, Math.min(1, (PV.host.clientWidth - 18) / pairPx)).toFixed(4));
   markLayoutPreview();
@@ -1824,7 +1892,11 @@ function mountLayoutPreview() {
   if (!ML.ML.loaded && !ML.ML.loading) ML.load().catch(e => console.warn('layouts', e));   // her own layouts, for the Gallery
   if ((!TB.kit() || !LS.options()) && !PV.kitAsked) { PV.kitAsked = true; Promise.all([TB.loadKit(), LS.loadOptions()]).then(render, e => { PV.kitAsked = false; console.warn('templates kit', e); }); }
   const data = layoutData(rec), target = layoutTarget(rec);
-  const key = JSON.stringify([rec.id, target, layoutSettings(rec), rec.edits || [], data.pending ? 'wait' : data.error ? 'error' : TB.idOf(target) ? TPL.key : '']);
+  if (data.single && !EPV.asked[rec.id]) {    // an ePUB layout: this book's voice, for the cover's ▶ and the Export sheet
+    EPV.asked[rec.id] = true;
+    Promise.all([loadTakes(rec.id), loadVoices(rec.id)]).then(() => { if (S.mine?.rec === rec && S.route.tab === 'layout') render(); }, () => {});
+  }
+  const key = JSON.stringify([rec.id, target, layoutSettings(rec), rec.edits || [], data.pending ? 'wait' : data.error ? 'error' : data.single ? EPV.key : TB.idOf(target) ? TPL.key : '']);
   if (!PV.host) {
     PV.host = document.createElement('div'); PV.host.className = 'pvhost'; PV.host.attachShadow({ mode: 'open' });
     PV.host.addEventListener('scroll', () => { PV.scroll = PV.host.scrollTop; });
@@ -2352,7 +2424,11 @@ function layoutClick(a, k, button) {
     setLayout(rec, layoutTarget(rec), st); render(); return true;
   }
   if (a === 'layout-export') {
-    if (layoutTarget(rec) !== 'changes') { exportPdf(rec); return true; }
+    if (layoutTarget(rec) !== 'changes') {
+      if (layoutFormat(rec) !== 'epub') exportPdf(rec);
+      else if (appleDevice()) abMake(rec.id, { lay: true });   // the Apple Books file, through the reader's own sheet
+      return true;
+    }
     if (rec.sent) { storyClick('save-again'); return true; }      // the round is sent: the same file again
     S.sendAsk = 'rewrite'; render(); document.querySelector('[data-act="send-yes"]')?.focus(); return true;
   }

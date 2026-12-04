@@ -156,4 +156,17 @@ eq(E.cutUnits(3, () => true), [3], 'all fit');
   for (const f of fs) if (typeof f.bytes === 'string' && f.path !== 'mimetype') eq(wellFormed(f.bytes), '', `noTitle well-formed ${f.path}`);
 }
 
+// A book with no voice (the Layout tab's EPUB format, row …8157): the same pages, no ▶ on the cover, no overlay metadata.
+{
+  const fs = E.epubFiles({ ...base, takes: {}, audio: {} }), by = Object.fromEntries(fs.map(f => [f.path, f.bytes]));
+  eq(fs.some(f => /\.smil$|\.m4a$/.test(f.path)), false, 'silent: no smil, no audio');
+  eq(/readaloud|class="go"/.test(by['OEBPS/p000.xhtml']), false, 'silent: no play button on the cover');
+  eq(/media:|media-overlay/.test(by['OEBPS/book.opf']), false, 'silent: no media metadata');
+  eq(/rendition:layout">pre-paginated/.test(by['OEBPS/book.opf']), true, 'silent: still fixed layout');
+  eq(fs.filter(f => /p\d+.*\.xhtml$/.test(f.path)).length, E.epubFiles(base).filter(f => /p\d+.*\.xhtml$/.test(f.path)).length, 'silent: same pages');
+  for (const f of fs) if (typeof f.bytes === 'string' && f.path !== 'mimetype') eq(wellFormed(f.bytes), '', `silent well-formed ${f.path}`);
+  eq(/class="go"/.test(byPath['OEBPS/p000.xhtml']), true, 'with a voice: the play button stays');
+  eq(/media:active-class/.test(byPath['OEBPS/book.opf']), true, 'with a voice: overlay metadata stays');
+}
+
 console.log(`epub: ${n} passed`);
