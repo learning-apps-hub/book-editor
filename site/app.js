@@ -319,7 +319,7 @@ function readHome() {
   const books = lib.map(view);
   const k = Read.pickKeep(lib, S.places), kb = k && books.find(b => b.id === k.id);
   // Santa's tour stops (row …8115): a stop whose button this person does not have is left out
-  const stops = Read.GUIDE_STOPS.filter(x => x === 'shelf' ? books.length > 0 : x === 'read' ? !!kb : x === 'more' ? books.some(b => b.menu) : true);
+  const stops = Read.GUIDE_STOPS.filter(x => x === 'shelf' ? books.length > 0 : x === 'read' ? !!kb : x === 'more' ? books.some(b => b.menu) : x === 'make' ? canWorkshop() : true);
   const guide = S.theme ? { at: S.guide ? S.guide.at : null, stops, name: S.acct && S.acct !== 'none' ? S.acct.name : '', editor: canWorkshop(), fresh: S.gdFresh,
     snd: S.theme.voice?.[S.ui] ? store.get('be.gdsnd') !== 'off' : null } : null;
   const scene = S.theme ? Read.sceneHtml({ T, esc, ...S.theme, books, guide }) : '';
@@ -2189,8 +2189,14 @@ function render() {
   S.pgKey = pgKey;
   // Santa's stop: a soft ring on the thing he talks about (row …8115)
   const gs = r.view === 'library' && app.querySelector('.gd-bub')?.dataset.stop;
-  const ring = { shelf: '.sc-bk, .rd-shelf .rd-open', read: '.rd-keep .rd-big', lang: '[data-act="lang-open"]', more: '.rd-more' }[gs];
+  const ring = { shelf: '.sc-bk, .rd-shelf .rd-open', read: '.rd-keep .rd-big', lang: '[data-act="lang-open"]', more: '.rd-more', make: '.rd-top [data-k="shelf"]' }[gs];
   if (ring) app.querySelector(ring)?.classList.add('gd-ring');
+  // After his Show me: the ring on the thing in the screen it opened, until her next tap (gd-go)
+  if (r.view === 'library') S.gdLook = null;
+  else if (S.gdLook) {
+    const t = app.querySelector(S.gdLook);
+    if (t) { t.classList.add('gd-ring'); if (!S.gdLookSeen) { S.gdLookSeen = true; t.scrollIntoView({ block: 'nearest' }); } }
+  }
   guideSay(r.view === 'library' && app.querySelector('.gd-bub [aria-pressed="true"]') && app.querySelector('.gd-bub')?.dataset.say);
   // The Library ⋯ menu: under a narrow cover in the first column the right-anchored menu would run past the left edge, so
   // anchor it left. Done here, not in the click handler, so every re-render with the menu open keeps it (Larry, PR #13).
@@ -2302,6 +2308,21 @@ document.addEventListener('click', e => {
     S.guide = { at: a === 'gd-start' ? 1 : (S.guide?.at || 0) + 1 }; S.gdFresh = false; render();
     return document.querySelector('.gd-bub [data-gdf]')?.focus({ preventScroll: true });
   }
+  // Santa's Show me (Owner 4 Dec 13:2x: "Can click on each bubble lead to where to find it"): it opens the real thing he names,
+  // the way her own tap would; the tour waits at this stop, so back on the home his bubble is still there and Next goes on.
+  if (a === 'gd-go') {
+    const tap = sel => { const t = app.querySelector(sel); if (t) { t.scrollIntoView({ block: 'center' }); t.click(); } return !!t; };
+    const look = sel => { S.gdLook = sel; S.gdLookSeen = false; };   // the route change draws the new screen and rings it
+    const book = () => tap('.rd-keep .rd-big') || tap('.sc-bk') || tap('.rd-shelf .rd-open');
+    if (k === 'shelf') tap('.sc-bk') || tap('.rd-shelf .rd-open');
+    else if (k === 'read') { if (book()) look('.rd-turn:not([disabled])'); }
+    else if (k === 'voice') { if (book()) look('.rd-mic'); }
+    else if (k === 'lang') tap('[data-act="lang-open"]');
+    else if (k === 'more') { if (tap('.rd-shelf .rd-more')) app.querySelector('.rd-menu')?.scrollIntoView({ block: 'nearest' }); }
+    else if (k === 'make') { go('shelf'); look('.mk-tile'); }
+    return;
+  }
+  if (S.gdLook) S.gdLook = null;
   if (a === 'gd-snd') {
     const on = store.get('be.gdsnd') === 'off';
     store.set('be.gdsnd', on ? 'on' : 'off'); guideSay(null); render();   // off: stops him now; on: this bubble again

@@ -56,10 +56,17 @@
    },
    "gdMoreEd": {
     "file": "en-gdMoreEd.mp3",
-    "hash": "ca5ab6b2c605ecbb",
-    "say": "Tap the three dots on a book to download it as a PDF, or to add it to your shelf and change it.",
-    "sec": 5.6,
-    "text": "Tap ⋯ on a book to download it as a PDF, or to add it to your shelf and change it."
+    "hash": "d43331c887c2fb81",
+    "text": "Tap ⋯ on a book to download it as a PDF, or to open it in My workshop and change it.",
+    "say": "Tap the three dots on a book to download it as a PDF, or to open it in My workshop and change it.",
+    "sec": 6.4
+   },
+   "gdMake": {
+    "file": "en-gdMake.mp3",
+    "hash": "b470d97f8cbc0169",
+    "text": "To make your own book, open My workshop with the button at the top, then tap Make a book.",
+    "say": "To make your own book, open My workshop with the button at the top, then tap Make a book.",
+    "sec": 6.2
    },
    "gdEnd": {
     "file": "en-gdEnd.mp3",
@@ -114,10 +121,17 @@
    },
    "gdMoreEd": {
     "file": "zh-gdMoreEd.mp3",
-    "hash": "2fde9e70ffe3007d",
-    "say": "点书上的三个点，可以下载成文件，也可以把书加到你的书架上来修改。",
-    "sec": 7.2,
-    "text": "点书上的 ⋯，可以下载 PDF，也可以把书加到你的书架上来修改。"
+    "hash": "07240ab0d8fd2ee7",
+    "text": "点书上的 ⋯，可以下载 PDF，也可以在我的工作室打开它来修改。",
+    "say": "点书上的三个点，可以下载成文件，也可以在我的工作室打开它来修改。",
+    "sec": 7.2
+   },
+   "gdMake": {
+    "file": "zh-gdMake.mp3",
+    "hash": "3ab50486bf4ac9b0",
+    "text": "想自己做一本书？点上面的按钮打开我的工作室，再点“自己做一本书”。",
+    "say": "想自己做一本书？点上面的按钮打开我的工作室，再点“自己做一本书”。",
+    "sec": 7.4
    },
    "gdEnd": {
     "file": "zh-gdEnd.mp3",
