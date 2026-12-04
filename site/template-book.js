@@ -139,7 +139,7 @@ const FONT_PROBE = { latin: ['BookLatin', 'Hg'], han: ['BookHan', '狐'], kana: 
  * story: [{number, title: {code}, text: {code}}]; urls: picture path → URL; languageMeta: code → label.
  * Returns {widthMm, heightMm, sheet, pages: [{kind, spread, no, html, languages?}], sheets, css, missingTitles, missing, misfit}.
  */
-export async function buildTemplate({ book, story, languages, templateId, look = null, urls = {}, languageMeta = {}, bookKey = '' }) {
+export async function buildTemplate({ book, story, languages, templateId, look = null, urls = {}, languageMeta = {}, bookKey = '', childName = '' }) {
   const { base } = await loadKit();
   const tpl = template(templateId);
   if (!tpl) throw new Tpl.TemplateError(`No template ${templateId}`);
@@ -151,10 +151,11 @@ export async function buildTemplate({ book, story, languages, templateId, look =
     if (img) { imgs[name] = img; art[name] = [img.naturalWidth, img.naturalHeight]; }
   }));
   const model = { spreads: story.map(s => ({ number: s.number, title: s.title || {}, text: s.text || {} })),
-    title: Object.fromEntries(langs.map(l => [l.code, book.titles?.[l.code] || ''])), art };
+    title: Object.fromEntries(langs.map(l => [l.code, book.titles?.[l.code] || ''])), art, childName: String(childName || '').trim().slice(0, 40) };
   // Her changes in the Layout settings (layout-settings.js) over the template's own settings; a null takes one away.
   const s = Tpl.look(Tpl.seriesLook(base, langs), { settings: look ? mergePatch(tpl.settings, look) : tpl.settings }, Tpl.artRatio(model));
-  s.covers.name = false;      // "Made especially for [Name]": Book Editor has no child's name to put there, so the line stays off
+  // "Made especially for <name>": only with a name she typed (the Book layout and her own, Owner 4 Dec); never "[Name]".
+  s.covers.name = s.covers.name === true && !!model.childName;
   const { pages: list, missing, misfit } = Tpl.pages(s, model);
   const css = siteCss(Tpl.css(s, () => ''));
 
