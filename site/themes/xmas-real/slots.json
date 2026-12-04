@@ -157,12 +157,6 @@
   },
   "credits": [
    {
-    "title": "Santa",
-    "author": "lawtrigg",
-    "licence": "CC-BY-4.0",
-    "source": "https://sketchfab.com/3d-models/a682b18feb8243eaa3c83035216b5c02"
-   },
-   {
     "title": "Realistic fir trees pack",
     "author": "lolipop_1707",
     "licence": "CC-BY-4.0",
@@ -177,22 +171,22 @@
   ],
   "guide": {
    "wave": {
-    "x": 46.3,
+    "x": 47.68,
     "y": 35.4,
-    "w": 15.35,
-    "h": 50.6
+    "w": 13.98,
+    "h": 51.71
    },
    "talk": {
-    "x": 46.55,
+    "x": 48.03,
     "y": 35.4,
-    "w": 16.3,
-    "h": 50.6
+    "w": 14.15,
+    "h": 51.71
    },
    "sit": {
-    "x": 60.25,
-    "y": 44.4,
-    "w": 12.5,
-    "h": 38
+    "x": 60.68,
+    "y": 40.17,
+    "w": 12.1,
+    "h": 43.15
    }
   }
  },
@@ -331,12 +325,6 @@
   },
   "credits": [
    {
-    "title": "Santa",
-    "author": "lawtrigg",
-    "licence": "CC-BY-4.0",
-    "source": "https://sketchfab.com/3d-models/a682b18feb8243eaa3c83035216b5c02"
-   },
-   {
     "title": "Realistic fir trees pack",
     "author": "lolipop_1707",
     "licence": "CC-BY-4.0",
@@ -351,22 +339,22 @@
   ],
   "guide": {
    "wave": {
-    "x": 29.74,
+    "x": 34.13,
     "y": 32.9,
-    "w": 43.59,
-    "h": 56.77
+    "w": 39.19,
+    "h": 58.01
    },
    "talk": {
-    "x": 30.6,
+    "x": 35.11,
     "y": 32.9,
-    "w": 46.41,
-    "h": 56.77
+    "w": 39.68,
+    "h": 58.01
    },
    "sit": {
-    "x": 0,
-    "y": 37.28,
-    "w": 35.73,
-    "h": 48.29
+    "x": 0.0,
+    "y": 37.31,
+    "w": 35.36,
+    "h": 49.29
    }
   }
  }
