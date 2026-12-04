@@ -102,6 +102,14 @@ eq(/class="sc-p sc-toy sc-ow" style="--x:31%;[^"]*" data-act="rd-open" data-k="m
   eq(cartoon.includes('gd-') || cartoon.includes('sc-gd'), false, 'a room without his pictures (cartoon fallback): no guide');
   eq(R.sceneHtml({ T: TG, esc, id: 'x', base: 't/', slots: gs, books: [] }).includes('gd-'), false, 'no guide data → no Santa');
   eq(R.GUIDE_STOPS.join(), 'shelf,read,lang,voice,more', 'the stops, in the order of the app\'s jobs');
+  // his voice (Owner's picks 4 Dec): the clip the bubble names; the speaker button only where his language has clips
+  eq(hi.includes('gd-snd') || G({ at: 1, snd: null }).includes('gd-snd'), false, 'no clips for this language → no speaker button, bubbles only');
+  const v0 = G({ at: 0, snd: true });
+  eq(v0.includes('data-say="gdHiAnon"') && v0.includes('gdHi[Mia]'), true, 'the welcome shows her name but plays the clip without it');
+  eq(v0.includes('data-act="gd-snd" aria-pressed="true"') && v0.includes('aria-label="gdSound"'), true, 'sound on: a pressed speaker button');
+  eq(G({ at: 1, snd: false }).includes('aria-pressed="false"'), true, 'sound off: not pressed');
+  eq(/<span class="gd-lt"><button class="gd-snd"[^]*?<\/button><span class="gd-n">gdCount\[1,5\]<\/span><\/span>/.test(G({ at: 1, snd: true })), true, 'a stop: speaker, then the count, on the left');
+  eq(G({ at: 1, snd: true }).includes('data-say="gdShelf"') && G({ at: 5, snd: true, editor: true }).includes('data-say="gdMoreEd"') && G({ at: 6, snd: true }).includes('data-say="gdEnd"'), true, 'each bubble names its own clip');
 }
 eq(R.homeHtml({ T, esc, books: [], scene: '<section class="sc-scene"></section>', keep: null, uiName: 'English' }).indexOf('class="sc-scene"') > 0, true, 'home carries the scene');
 // B8 record mode: chips with count + ring, the titles switch, underlined recorded words, a skipped title, the pill, Pause,
@@ -136,5 +144,19 @@ eq(R.homeHtml({ T, esc, books: [], scene: '<section class="sc-scene"></section>'
     voice: V({ state: 'idle', end: { n: 1, m: 3, lang: 'English', missing: [2, 3], list: '2, 3', unkept: [], ulist: '', send: null, ...e } }) });
   eq(end({ ab: true }).includes('data-act="ab-own"'), true, 'record End: Listen in Apple Books');
   eq(end({ ab: false }).includes('ab-own'), false, 'record End: no Apple Books button when it cannot');
+}
+// Santa's clips (tools/make_santa_voice.py) still say what the bubbles say: a changed bubble needs the clips made again
+{
+  const { UI } = await import(new URL('../i18n.js', import.meta.url));
+  const { existsSync } = await import('node:fs');
+  const dir = new URL('../themes/xmas-real/voice/', import.meta.url), man = JSON.parse(await readFile(new URL('voice.json', dir), 'utf8'));
+  const themes = JSON.parse(await readFile(new URL('../themes/themes.json', import.meta.url), 'utf8')).themes;
+  eq(themes.find(t => t.id === 'xmas-real').voice, 'voice/voice.json', 'the lifelike room names its voice');
+  const keys = ['gdHiAnon', 'gdShelf', 'gdRead', 'gdLang', 'gdVoice', 'gdMore', 'gdMoreEd', 'gdEnd'];
+  eq(Object.keys(man.clips).sort(), ['en', 'zh'], 'his voice: English (John) and Chinese (Chaowen), the Owner\'s picks');
+  for (const [l, c] of Object.entries(man.clips)) for (const k of keys) {
+    eq(c[k]?.text, UI[l][k], `${l} ${k}: the clip says the bubble's current words (else run tools/make_santa_voice.py)`);
+    eq(existsSync(new URL(c[k].file, dir)), true, `${l} ${k}: clip file there`);
+  }
 }
 console.log(`read.test: ${n} passed`);
