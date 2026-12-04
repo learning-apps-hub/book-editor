@@ -2064,7 +2064,7 @@ function render() {
   app.classList.toggle('selecting', S.selecting && r.view === 'shelf');
   app.classList.toggle('rdwrap', reading);
   const pgKey = r.view === 'read' ? `${r.id}/${r.at}` : '', pg = pgKey && pgKey === S.pgKey ? app.querySelector('.rd-page') : null, pgTop = pg?.scrollTop;
-  app.innerHTML = (r.view === 'book' || reading ? '' : header()) + main + actBar() + shelfSheet() + sendSheet() + pdfSheet() + nameSheet() + removeSheet() + inviteSheet() + accessSheet() + presetSheet() + bookRemoveSheet() + voiceRemoveSheet() + abSheet() + Make.startSheet() + Make.delSheet() + langSheet();
+  app.innerHTML = (r.view === 'book' || reading ? '' : header()) + main + actBar() + shelfSheet() + sendSheet() + pdfSheet() + nameSheet() + removeSheet() + inviteSheet() + accessSheet() + presetSheet() + bookRemoveSheet() + voiceRemoveSheet() + abSheet() + Make.startSheet() + Make.delSheet() + Make.fileSheet() + langSheet();
   const el = keep && document.getElementById(keep.id);
   if (el) {
     el.focus({ preventScroll: true });
@@ -2486,7 +2486,7 @@ document.addEventListener('submit', e => { if (e.target.id === 'f-pass') { e.pre
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && S.pdfReady) { S.pdfReady = null; return render(); }
   if (e.key === 'Escape' && S.langSheet) { S.langSheet = false; render(); return; }
-  if (e.key === 'Escape' && (Make.state.start || Make.state.del)) { Make.act(Make.state.start ? 'mk-start-close' : 'mk-del-no'); return; }
+  if (e.key === 'Escape' && (Make.state.start || Make.state.del || Make.state.ready)) { Make.act(Make.state.start ? 'mk-start-close' : Make.state.del ? 'mk-del-no' : 'mk-file-close'); return; }
   if (e.key === 'Enter' && e.target.id === 'mk-title') { e.preventDefault(); Make.act('mk-create'); return; }
   if (e.key === 'Escape' && S.avRemove) { S.avRemove = null; return render(); }
   if (e.key === 'Escape' && S.route.view === 'read' && (VC.who || VC.ask)) { VC.who = false; VC.ask = false; return render(); }
@@ -2569,7 +2569,7 @@ async function loadMe() {
 }
 
 S.route = parseRoute();
-Make.init({ S, T, esc, render, go, header, toast, makeAndSavePdf, langName: c => langName(c), UI });
+Make.init({ S, T, esc, render, go, header, toast, makeAndSavePdf, saveFile, langName: c => langName(c), UI });
 ML.init(() => render(), () => toast(T('lsFullSyncT', { max: ML.MAX })));
 render();
 loadMe();
