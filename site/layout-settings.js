@@ -55,6 +55,7 @@ const thCover = (k, tone = 'colour', T) => thSvg({
   back: thPage(17, 2, 30, 36) + thPic(19, 4, 26, 16, tone === 'line' ? 'line' : 'colour') + thText(21, 24, 22, 3),
   belongs: thPage(17, 2, 30, 36) + thText(21, 10, 22, 2, 4) + '<line x1="21" y1="28" x2="43" y2="28" stroke="#B03050" stroke-width="0.8"/>',
   end: thPage(17, 2, 30, 36) + thWord(32, 23, T('lsEnd'), 6),
+  name: thPage(17, 2, 30, 36) + thPic(19, 4, 26, 32, 'colour') + '<rect x="21" y="29" width="22" height="5" rx="1" fill="#FFFFFF" opacity="0.9"/>' + thText(24, 31, 16, 1),
 }[k]);
 function thSize(w, h, folded) {
   const k = Math.min(56 / w, 34 / h), W = w * k, H = h * k, x = (64 - W) / 2, y = (40 - H) / 2;
@@ -85,8 +86,18 @@ function ddOpt(x, on, multi) {
 const sfield = (label, control, cls = '') => `<div class="sfield ${cls}"><div class="sl">${esc(label)}</div><div class="sc">${control}</div></div>`;
 const seg = (opts, cur, aria) => `<span class="seg" role="group" aria-label="${esc(aria)}">${opts.map(([k, l, patch]) =>
   `<button aria-pressed="${k === cur}" data-act="ls-pick" data-patch="${esc(JSON.stringify(patch))}">${esc(l)}</button>`).join('')}</span>`;
-const sizeSlider = (v, aria) => { const pc = Math.round(v * 100);
-  return `<span class="psize"><input type="range" min="50" max="100" step="1" value="${pc}" data-ls-size="book" aria-label="${esc(aria)}"><output>${pc}%</output></span>`; };
+const sizeSlider = (v, aria, k = 'book') => { const pc = Math.round(v * 100);
+  return `<span class="psize"><input type="range" min="50" max="100" step="1" value="${pc}" data-ls-size="${esc(k)}" aria-label="${esc(aria)}"><output>${pc}%</output></span>`; };
+
+// The selected spread's own picture size (eBooks' spreadSize, v2.37.0), on a one-page layout with pictures. Not the
+// default: the book's one size stays until she moves this; "Use the book's size" puts the spread back.
+export function spreadSize(tpl, look, n, T) {
+  const st = effective(tpl, look);
+  if (!(n > 0) || st.arrangement !== 'one_page' || (st.pictures || {}).main === 'none') return '';
+  const own = (st.picture_sizes || {})[n], label = T('scenePictureSize', { n });
+  return `<div class="psrow" id="ls-spread-size"><span class="small" style="font-weight:700">${esc(label)}</span>${sizeSlider(own ?? st.picture_size ?? 1, label, String(n))}
+    ${own != null ? `<button class="linkbtn" data-act="ls-pick" data-patch="${esc(JSON.stringify({ picture_sizes: { [n]: null } }))}">${esc(T('useBookSize'))}</button>` : `<span class="tiny muted">${esc(T('sameBook'))}</span>`}</div>`;
+}
 
 const PAGE_D = { '169': 'lsMmTv', '43': 'lsMmIpad' };
 const pageName = (T, p) => T('page_' + p.id);
@@ -95,10 +106,10 @@ const pageName = (T, p) => T('page_' + p.id);
  * The panel's HTML.
  * o = { tplId, tpl (kit template), head (the name row: Save, Rename…, Delete), look (her changes), langs [{code, label}] (the book's), on [codes] (picked),
  *       has {main, colouring, small, cover, lineCover} (pictures this book has), base {title, body, label} (the kit's
- *       colours), ui {dd, fcOwn}, T (i18n) }
+ *       colours), ui {dd, fcOwn}, kid {name} (the Book layout and her own: the child's name she types; Owner 4 Dec), T (i18n) }
  */
 export function panel(o) {
-  const { tplId, tpl, look = {}, langs, on, has, base, ui, T } = o, opts = OPTS;
+  const { tplId, tpl, look = {}, langs, on, has, base, ui, kid, T } = o, opts = OPTS;
   const st = effective(tpl, look), show = SHOW[tplId] || SHOW.custom;
   const booklet = st.arrangement === 'booklet', arr = st.arrangement || 'facing', n = on.length;
   const c1 = [], c2 = [], c3 = [];
@@ -147,10 +158,12 @@ export function panel(o) {
   const co = [];
   if (show.includes('front') && has.cover) co.push({ k: 'front', l: T('lsFrontCover'), d: T('lsAlways'), on: true, fixed: T('lsEveryFront'), th: thCover('front', cv.front, T), extra: tone('front') });
   if (show.includes('back') && has.cover) co.push({ k: 'back', l: T('backCover'), d: T('lsAlways'), on: true, fixed: T('lsEveryBack'), th: thCover('back', cv.back, T), extra: tone('back') });
+  if (kid && has.cover) co.push({ k: 'name', l: T('lsName'), d: T('lsNameD'), on: !!cv.name, th: thCover('name', '', T), patch: { covers: { name: !cv.name } } });
   co.push({ k: 'belongs', l: T('lsBelongs'), d: T('lsBelongsD'), on: op, th: thCover('belongs', '', T), ...(booklet ? { fixed: T('lsBookletHas') } : { patch: { opening: op ? [] : ['belongs'] } }) });
   co.push({ k: 'end', l: T('lsEnd'), d: T('lsEndD'), on: cl, th: thCover('end', '', T), ...(booklet ? { fixed: T('lsBookletHas') } : { patch: { closing: cl ? [] : ['end'] } }) });
   const sum = co.filter(x => x.on).map(x => x.k === 'front' || x.k === 'back' ? T(`ls${x.k === 'front' ? 'Front' : 'Back'}${cv[x.k] === 'line' ? 'Line' : 'Colour'}`) : x.l);
   c2.push(dd(ui, 'ls-covers', T('lsCovers'), co, '', { multi: true, summary: sum.join(' · ') }));
+  if (kid && has.cover && cv.name) c2.push(sfield(T('lsKid'), `<input class="box" id="ls-kid" maxlength="40" value="${esc(kid.name || '')}" placeholder="${esc(T('lsKidPh'))}" aria-label="${esc(T('lsKid'))}">`));
 
   // Column 3, Words: Languages · Text size · Fonts & colours.
   const max = MAXLANG[tplId];

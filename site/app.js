@@ -1419,7 +1419,11 @@ const savedTarget = rec => OLD_TARGETS[rec.layout?.target] || rec.layout?.target
 const firstTarget = () => { const on = tplOffered(), a5 = TB.idOf(DEFAULT_TARGET);
   return TB.targetOf((on.find(x => x.id === a5) || on[0])?.id || a5); };
 // While the Gallery is open, the template being tried is shown (and exported) without being saved.
-const layoutTarget = rec => { if (GAL.id === rec.id && GAL.try) return GAL.try; const t = savedTarget(rec); return knownTarget(t, rec) ? t : firstTarget(); };
+// 'Changes for the author' left the Gallery (Owner OK 4 Dec, row …8173-be24): a book saved on it shows its last printed look.
+const layoutTarget = rec => { if (GAL.id === rec.id && GAL.try) return GAL.try;
+  let t = savedTarget(rec);
+  if (t === 'changes') t = OLD_TARGETS[rec.layout?.print] || rec.layout?.print;
+  return t !== 'changes' && knownTarget(t, rec) ? t : firstTarget(); };
 const targetName = (target, rec) => target === 'changes' ? T('targetChanges') : isMine(target) ? mineCopy(rec, target)?.name || T('tplYours')
   : TB.template(TB.idOf(target))?.name || TB.idOf(target) || target;
 function layoutSettings(rec, target = layoutTarget(rec)) {
@@ -1453,13 +1457,18 @@ function layoutData(rec) {
 // A template layout is made in the background (pictures decoded and prepared, text measured): the last one is kept,
 // and until it is ready the Layout tab shows a waiting note in its place ({pending}), or {error} when it failed.
 const TPL = { key: '', data: null, error: null, busy: null };
+// The child's name on the front cover (Owner 4 Dec, row …813e): she types it herself, on the Book layout and her own layouts.
+// One name per book (not part of a layout she saves, nor of the changes file).
+const kidOn = (rec, target) => target !== 'changes' && (isMine(target) || baseId(rec, target) === 'book');
+const kidName = (rec, target) => kidOn(rec, target) ? String(rec.layout?.childName || '').trim().slice(0, 40) : '';
 function templateData(rec, target, settings, story, languageMeta) {
   const urls = S.mine?.urls || {};
-  const key = JSON.stringify([rec.id, target, settings.languages, settings.look || null, story, Object.keys(urls).length]);
+  const childName = kidName(rec, target);
+  const key = JSON.stringify([rec.id, target, settings.languages, settings.look || null, story, Object.keys(urls).length, childName]);
   if (TPL.key === key && TPL.data) return TPL.data;
   if (TPL.key !== key) {
     Object.assign(TPL, { key, data: null, error: null });
-    TPL.busy = TB.buildTemplate({ book: rec.book, story, languages: settings.languages, look: settings.look || null, templateId: baseId(rec, target), urls, languageMeta, bookKey: rec.id })
+    TPL.busy = TB.buildTemplate({ book: rec.book, story, languages: settings.languages, look: settings.look || null, templateId: baseId(rec, target), urls, languageMeta, bookKey: rec.id, childName })
       .then(d => { if (TPL.key === key) { TPL.data = d; render(); } return d; },
         e => { console.warn('template layout failed', e); if (TPL.key === key) { TPL.error = e; render(); } throw e; });
     TPL.busy.catch(() => {});
@@ -1545,6 +1554,7 @@ function layoutSettingsPanel(rec, target, st) {
   if (tpl && LS.options()) {
     const base = TB.kit().base;
     return LS.panel({ tplId: id, tpl, head: nameRow(rec, target), look: st.look || {}, on: st.languages, ui: { dd: LSUI.dd, fcOwn: LSUI.fcOwn === target },
+      kid: kidOn(rec, target) ? { name: rec.layout?.childName || '' } : null,
       langs: rec.book.languages.map(code => ({ code, label: langName(code, rec.book.languageNames) })),
       has: LS.hasPictures(Object.keys(TB.artPaths(rec.book, rec.story))), base: base.colours || {}, bodyPt: base.sizes_pt?.body, T });
   }
@@ -1565,8 +1575,9 @@ async function mineSave(rec) {
   const target = layoutTarget(rec), st = layoutSettings(rec, target), from = baseId(rec, target);
   if (!from) return;
   let name = ML.cleanName(LSUI.name) || ML.cleanName(targetName(target, rec));
-  const cards = galleryCards(rec).slice(1), taken = n => cards.find(c => c[1].toLocaleLowerCase(S.ui) === n.toLocaleLowerCase(S.ui));
-  const same = taken(name), look = st.look || {};
+  const cards = galleryCards(rec), taken = n => cards.find(c => c[1].toLocaleLowerCase(S.ui) === n.toLocaleLowerCase(S.ui));
+  const { picture_sizes: ownSizes, ...look } = st.look || {};      // a spread's own size is this book's, not the layout's
+  const same = taken(name);
   let lay;
   try {
     if (same && isMine(same[0]) && ML.get(TB.idOf(same[0])) && confirm(T('lsReplaceQ', { name: same[1] }))) {
@@ -1577,7 +1588,7 @@ async function mineSave(rec) {
     }
   } catch (e) { if (e.code === 'full') { toast(T('lsFullT', { max: ML.MAX })); return; } throw e; }
   galleryClose(); LSUI.name = '';
-  setLayout(rec, TB.targetOf(lay.id), { ...st, from: lay.from, name: lay.name, look: lay.look });
+  setLayout(rec, TB.targetOf(lay.id), { ...st, from: lay.from, name: lay.name, look: ownSizes ? { ...lay.look, picture_sizes: ownSizes } : lay.look });
   render();
 }
 async function mineRename(rec) {
@@ -1619,7 +1630,17 @@ function galleryCards(rec) {
   const list = tplOffered().map(x => [TB.targetOf(x.id), x.name || x.id, T(GAL_TAG[galKind(x.id)])])
     .concat(ML.list().filter(x => TB.template(x.from)).map(x => [TB.targetOf(x.id), x.name, T('tplYours')]));
   for (const t of [savedTarget(rec), layoutTarget(rec)]) if (TB.idOf(t) && knownTarget(t, rec) && !list.some(([k]) => k === t)) list.unshift([t, targetName(t, rec), T(GAL_TAG[galKind(TB.idOf(t))])]);
-  return [['changes', T('targetChanges'), T('tplSend')], ...list];
+  return list;
+}
+// eBooks' 'Create new layout' tile (its ownTile), the Gallery's first: it opens Make a book (Owner OK 4 Dec, row …8173-be24).
+function newTile() {
+  const fr = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="#FFFFFF" stroke="#2F6B5E" stroke-width="1" stroke-dasharray="3 2"/>`;
+  const plus = (x, y) => `<circle cx="${x}" cy="${y}" r="6" fill="#2F6B5E"/><path d="M${x - 3} ${y}h6M${x} ${y - 3}v6" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>`;
+  const lines = (x, y, w) => [0, 1, 2].map(i => `<rect x="${x}" y="${y + i * 6}" width="${w * (i === 2 ? .6 : 1)}" height="2.4" rx="1" fill="#9C948A"/>`).join('');
+  const svg = `<svg class="tplthumb own" viewBox="0 0 160 100" aria-hidden="true" focusable="false"><rect x="13" y="12" width="136" height="80" rx="3" fill="#000" opacity=".1"/>
+    <rect x="12" y="10" width="68" height="80" rx="2" fill="#FFFDF8"/><rect x="80" y="10" width="68" height="80" rx="2" fill="#FFFDF8"/>
+    ${fr(18, 16, 56, 44)}${plus(46, 38)}${fr(20, 66, 52, 18)}${lines(24, 70, 44)}${fr(86, 16, 26, 30)}${plus(99, 31)}${fr(116, 16, 26, 30)}${plus(129, 31)}${fr(88, 52, 52, 32)}${lines(92, 58, 44)}</svg>`;
+  return `<button class="tplcard pic tplown" aria-pressed="false" data-act="mk-start" aria-label="${esc(T('galNew'))}: ${esc(T('galNewS'))}">${svg}<span class="ownw"><b>${esc(T('galNew'))}</b><span class="ownsub">${esc(T('galNewS'))}</span><span class="tiny">${esc(T('galNewD'))}</span></span></button>`;
 }
 function templateLine(rec, target) {
   const open = GAL.id === rec.id, cur = galleryCards(rec).find(c => c[0] === target) || [target, targetName(target, rec), ''];
@@ -1631,19 +1652,18 @@ function galleryView(rec, target) {
   if (GAL.id !== rec.id) return '';
   const all = galleryCards(rec), tools = all.length > GALLERY_TOOLS_AT, q = GAL.q.trim().toLocaleLowerCase(S.ui);
   let shown = all;
-  if (tools) {                             // Changes for the author stays the first tile: sort and filter never move or hide it
-    shown = all.slice(1).filter(([k, name]) => (GAL.kind === 'all' || galKind(TB.idOf(k)) === GAL.kind) && (!q || name.toLocaleLowerCase(S.ui).includes(q)));
+  if (tools) {                             // Create new layout stays the first tile: sort and filter never move or hide it
+    shown = all.filter(([k, name]) => (GAL.kind === 'all' || galKind(TB.idOf(k)) === GAL.kind) && (!q || name.toLocaleLowerCase(S.ui).includes(q)));
     if (GAL.sort === 'az') shown = [...shown].sort((a, b) => a[1].localeCompare(b[1], S.ui));
-    shown = [all[0], ...shown];
   }
   const art = galleryArt(rec);
-  const cards = shown.map(([k, name, tag]) => `<button class="tplcard pic" aria-pressed="${k === target}" data-act="xt-pick" data-k="${esc(k)}">${tplThumb(k, art, rec)}<b>${esc(name)}</b><span class="tiny">${esc(tag)}</span></button>`).join('');
+  const cards = newTile() + shown.map(([k, name, tag]) => `<button class="tplcard pic" aria-pressed="${k === target}" data-act="xt-pick" data-k="${esc(k)}">${tplThumb(k, art, rec)}<b>${esc(name)}</b><span class="tiny">${esc(tag)}</span></button>`).join('');
   const find = tools ? `<div class="tplfind" role="group" aria-label="${esc(T('tplTools'))}">
       <input class="box" type="search" id="tpl-q" placeholder="${esc(T('tplFind'))}" aria-label="${esc(T('tplFind'))}" value="${esc(GAL.q)}">
       <div class="pills" role="group" aria-label="${esc(T('tplShow'))}">${GAL_KINDS.map(([k, l]) => `<button class="pill" aria-pressed="${GAL.kind === k}" data-act="tpl-kind" data-k="${k}">${esc(T(l))}</button>`).join('')}</div>
       <label class="tiny muted tplsort">${esc(T('tplSort'))} <select class="box" id="tpl-sort"><option value=""${GAL.sort ? '' : ' selected'}>${esc(T('tplSortBuilt'))}</option><option value="az"${GAL.sort === 'az' ? ' selected' : ''}>${esc(T('tplSortAz'))}</option></select></label></div>` : '';
   return `<div class="tplgallery" id="tpl-gallery"><button class="tplx" data-act="tpl-close" aria-label="${esc(T('tplCloseG'))}">✕</button><div class="tiny muted tplhint">${esc(T('tplHint'))}</div>${find}
-    <div class="tplcards" role="group" aria-labelledby="tpl-h">${shown.length > 1 || !tools ? cards : cards + `<div class="tiny muted">${esc(T('tplNone'))}</div>`}</div></div>`;
+    <div class="tplcards" role="group" aria-labelledby="tpl-h">${shown.length || !tools ? cards : cards + `<div class="tiny muted">${esc(T('tplNone'))}</div>`}</div></div>`;
 }
 function galleryClose() { Object.assign(GAL, { id: '', try: '', lastK: '' }); }
 function gallerySelect(rec) {
@@ -1744,7 +1764,8 @@ function layoutView(rec) {
     const names = (over[selected] || []).map(l => langName(l, rec.book.languageNames));
     const untitled = (missing[selected] || []).map(l => langName(l, rec.book.languageNames));
     if (names.length) about += `<div class="warn" style="margin-top:12px"><b>${esc(T('pageFull', { n: selected }))}</b><div class="small">${esc(T('pageFullHelp', { languages: names.join(', ') }))}</div></div>`;
-    if (untitled.length) about += `<div class="warn" style="margin-top:12px"><b>${esc(T('titleMissing', { n: selected }))}</b><div class="small">${esc(T('titleMissingHelp', { languages: untitled.join(', ') }))}</div></div>`;
+    if (untitled.length) about += `<div class="warn" style="margin-top:12px"><b>${esc(T('titleMissing', { n: selected }))}</b><div class="small">${esc(T('titleMissingHelp', { languages: untitled.join(', ') }))}</div></div>`;    const id = target !== 'changes' && baseId(rec, target), tpl = id && TB.template(id);
+    if (tpl) about += LS.spreadSize(tpl, st.look || {}, selected, T);
   }
   const pane = `<div class="pane"><div class="row" style="margin-bottom:6px"><b style="font-size:17px">${esc(T('preview'))}</b><span class="tiny muted">· ${esc(targetName(target, rec))}</span><div class="grow"></div><div class="pills" role="group" aria-label="${esc(T('previewSize'))}">${sizes}</div></div>
     <div id="pv-slot"></div>${about}</div>`;
@@ -2532,8 +2553,11 @@ document.addEventListener('change', e => {
   if (rec && S.route.tab === 'layout') {
     if (el.id === 'tpl-sort') { GAL.sort = el.value === 'az' ? 'az' : ''; render(); return; }
     if (el.dataset.lsSet === 'body_pt') return setLook(rec, { body_pt: +el.value });
+    if (el.id === 'ls-kid') { rec.layout = rec.layout || { target: DEFAULT_TARGET, settings: {} };
+      rec.layout.childName = el.value.trim().slice(0, 40); queueSave(); render(); return; }
     if (el.dataset.lsTheme) return setLook(rec, { theme: { [el.dataset.lsTheme]: el.value.replace('#', '').toUpperCase() } });
-    if (el.dataset.lsSize) return setLook(rec, { picture_size: Math.max(50, Math.min(100, +el.value)) / 100 });
+    if (el.dataset.lsSize) { const v = Math.max(50, Math.min(100, +el.value)) / 100, k = el.dataset.lsSize;
+      return setLook(rec, k === 'book' ? { picture_size: v } : { picture_sizes: { [String(parseInt(k, 10))]: v } }); }
   }
   if (el.id === 'bkfile') { const f = el.files?.[0]; el.value = ''; return uploadBook(f); }
   if (e.target.id === 'home-sort') { S.home.sort = e.target.value; store.set('be.home', JSON.stringify(S.home)); render(); return document.getElementById('home-sort')?.focus(); }
