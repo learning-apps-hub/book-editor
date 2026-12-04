@@ -1764,7 +1764,8 @@ function layoutView(rec) {
     const names = (over[selected] || []).map(l => langName(l, rec.book.languageNames));
     const untitled = (missing[selected] || []).map(l => langName(l, rec.book.languageNames));
     if (names.length) about += `<div class="warn" style="margin-top:12px"><b>${esc(T('pageFull', { n: selected }))}</b><div class="small">${esc(T('pageFullHelp', { languages: names.join(', ') }))}</div></div>`;
-    if (untitled.length) about += `<div class="warn" style="margin-top:12px"><b>${esc(T('titleMissing', { n: selected }))}</b><div class="small">${esc(T('titleMissingHelp', { languages: untitled.join(', ') }))}</div></div>`;    const id = target !== 'changes' && baseId(rec, target), tpl = id && TB.template(id);
+    if (untitled.length) about += `<div class="warn" style="margin-top:12px"><b>${esc(T('titleMissing', { n: selected }))}</b><div class="small">${esc(T('titleMissingHelp', { languages: untitled.join(', ') }))}</div></div>`;
+    const id = target !== 'changes' && baseId(rec, target), tpl = id && TB.template(id);
     if (tpl) about += LS.spreadSize(tpl, st.look || {}, selected, T);
   }
   const pane = `<div class="pane"><div class="row" style="margin-bottom:6px"><b style="font-size:17px">${esc(T('preview'))}</b><span class="tiny muted">· ${esc(targetName(target, rec))}</span><div class="grow"></div><div class="pills" role="group" aria-label="${esc(T('previewSize'))}">${sizes}</div></div>
