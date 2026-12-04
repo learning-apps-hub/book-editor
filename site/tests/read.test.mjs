@@ -159,4 +159,12 @@ eq(R.homeHtml({ T, esc, books: [], scene: '<section class="sc-scene"></section>'
     eq(existsSync(new URL(c[k].file, dir)), true, `${l} ${k}: clip file there`);
   }
 }
+{ const SP = R.shelfPicture;
+// The shelf picture (Owner 4 Dec): front cover, else the lowest-numbered page's picture; none → null (the name shows)
+eq(SP({ pictures: { covers: { front: 'c/f.jpg' }, colour: { 1: 'a.jpg' } } }), 'c/f.jpg', 'front cover first');
+eq(SP({ pictures: { covers: { back: 'b.jpg' }, colour: { 10: 'p10.jpg', 2: 'p2.jpg' } } }), 'p2.jpg', 'no front cover → first page, by number');
+eq(SP({ pictures: { colouring: { 1: 'line.png' }, small: { 3: 's3.jpg' } } }), 's3.jpg', 'colour, then small, then colouring');
+eq(SP({ pictures: { colouring: { 1: 'line.png' } } }), 'line.png', 'colouring only');
+eq(SP({ pictures: {} }), null, 'no pictures → none'); eq(SP({}), null, 'no pictures key → none');
+}
 console.log(`read.test: ${n} passed`);

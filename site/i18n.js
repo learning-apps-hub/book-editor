@@ -1164,6 +1164,19 @@ const FMT_TRANSLATIONS = {
 };
 for (const code of Object.keys(UI)) Object.assign(UI[code], FMT_EN, FMT_TRANSLATIONS[code] || {});
 
+// The Layout tab's EPUB: a page whose picture is missing from this device's shelf copy goes out without one; the sheet says so (Larry, PR #51).
+const NOPIC_EN = {"abNoPic1": "Page {list} has no picture in this book: its picture is missing on this device.", "abNoPicN": "Pages {list} have no picture in this book: their pictures are missing on this device."};
+const NOPIC_TRANSLATIONS = {
+  zh: {"abNoPic1": "第 {list} 页在这本书里没有图：这台设备上缺了这张图。", "abNoPicN": "第 {list} 页在这本书里没有图：这台设备上缺了这些图。"},
+  pl: {"abNoPic1": "Strona {list} nie ma w tej książce obrazka: na tym urządzeniu go brakuje.", "abNoPicN": "Strony {list} nie mają w tej książce obrazków: na tym urządzeniu ich brakuje."},
+  fr: {"abNoPic1": "La page {list} n’a pas d’image dans ce livre : son image manque sur cet appareil.", "abNoPicN": "Les pages {list} n’ont pas d’image dans ce livre : leurs images manquent sur cet appareil."},
+  de: {"abNoPic1": "Seite {list} hat in diesem Buch kein Bild: Ihr Bild fehlt auf diesem Gerät.", "abNoPicN": "Die Seiten {list} haben in diesem Buch kein Bild: Ihre Bilder fehlen auf diesem Gerät."},
+  es: {"abNoPic1": "La página {list} no tiene dibujo en este libro: falta en este dispositivo.", "abNoPicN": "Las páginas {list} no tienen dibujo en este libro: faltan en este dispositivo."},
+  ja: {"abNoPic1": "この本の {list}ページには え が ありません。この きかいに え が ないためです。", "abNoPicN": "この本の {list}ページには え が ありません。この きかいに え が ないためです。"},
+  ko: {"abNoPic1": "이 책의 {list}쪽에는 그림이 없어요. 이 기기에 그림이 없어서예요.", "abNoPicN": "이 책의 {list}쪽에는 그림이 없어요. 이 기기에 그림이 없어서예요."},
+};
+for (const code of Object.keys(UI)) Object.assign(UI[code], NOPIC_EN, NOPIC_TRANSLATIONS[code] || {});
+
 // The frames editor's own words (kit/frames.js FrameEditor.words, eBooks v2.48.1): passed to FrameEditor.mount as
 // `words` (make.js). fe_ + the kit's key; English = the kit's, checked by i18n.test.
 const FE_EN = {"fe_addPage": "+ Add page", "fe_pictureFrame": "Picture frame", "fe_emptyPictureFrame": "Empty picture frame: add a picture", "fe_textBox": "Text box", "fe_zoom": "Zoom", "fe_dragPicture": "Drag the picture to place it", "fe_done": "Done", "fe_addPicture": "Add a picture", "fe_changePicture": "Change picture", "fe_crop": "Crop", "fe_fill": "Fill", "fe_fit": "Fit", "fe_fillFrame": "Fill the frame", "fe_showWhole": "Show the whole picture", "fe_useBookPicture": "Use the book's picture", "fe_title": "Title", "fe_text": "Text", "fe_titleOrText": "Title or text size", "fe_alignLeft": "Left", "fe_alignCentre": "Centre", "fe_alignRight": "Right", "fe_colour": "Colour", "fe_textColour": "Text colour", "fe_useStoryWords": "Use the story's words", "fe_size": "Size…", "fe_delete": "Delete", "fe_left": "Left", "fe_top": "Top", "fe_width": "Width", "fe_height": "Height", "fe_inMm": "{what} (mm)", "fe_frontCover": "Front cover", "fe_backCover": "Back cover", "fe_spreadPage": "Spread {n}’s picture and words", "fe_yourPage": "Your page", "fe_design": "Design", "fe_addPictureFrame": "+ Picture", "fe_addTextBox": "+ Text", "fe_background": "Background", "fe_backgroundColour": "Background colour", "fe_moreForPage": "More for this page", "fe_maxPictures": "A page holds at most {n} picture frames", "fe_maxTexts": "A page holds at most {n} text boxes", "fe_duplicate": "Duplicate", "fe_moveUp": "Move up", "fe_moveDown": "Move down", "fe_firstInside": "It is the first inside page", "fe_lastInside": "It is the last inside page", "fe_everyPage": "Use this arrangement on every inside page", "fe_deletePage": "Delete page", "fe_typeWords": "Type the {lang} words", "fe_langWords": "{lang} words", "fe_textMax": "A text box takes {n} characters per language", "fe_jpegPng": "A picture is a JPEG or a PNG", "fe_smallPicture": "Small picture: may print soft"};

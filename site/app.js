@@ -58,7 +58,7 @@ const S = {
     voices: {}, pick: {}, blobs: {}, who: false, send: null, ask: false },   // PR 2b: this book's voices on the server, Send / Remove
   theme: null, toyBusy: null, guide: null, gdFresh: false, gdSaid: null,                    // { id, base, slots, voice } while a holiday scene is on (loadTheme); toyBusy: book id
   route: { view: 'library' },
-  shelf: null, folders: [], shelfError: null, covers: {},      // shelf: book records from this device
+  shelf: null, folders: [], shelfError: null, covers: {}, libPic: {},      // shelf: book records from this device
   adding: null,                                                // { id, n, m } while a book is copied in
   mine: null,                                                  // { id, rec, urls } the shelf book being read
   home: (() => { try { return { view: 'shelves', sort: 'changed', filter: 'all', ...JSON.parse(store.get('be.home')) }; } catch { return { view: 'shelves', sort: 'changed', filter: 'all' }; } })(),
@@ -105,7 +105,8 @@ async function loadLibrary() {
     try {
       const lib = await getJson(L.base + 'library.json');
       checkFormat(lib, 'book-editor-library');
-      Object.assign(S, { lib, libBase: L.base, sample: L.sample });
+      Object.assign(S, { lib, libBase: L.base, sample: L.sample, libPic: {} });
+      shelfPics();
       return render();
     } catch (e) {
       if (e instanceof TooNew) { S.libError = 'tooNew'; return render(); }
@@ -113,6 +114,16 @@ async function loadLibrary() {
       S.libError = 'loadFail'; return render();
     }
   }
+}
+// A Library book shared without a front cover (its entry has no `cover`) still shows a picture on the shelf, never its
+// name in big letters (Owner 4 Dec 12:17): its first page's picture, from its book.json. Books shared since carry it in `cover`.
+async function shelfPics() {
+  const lib = S.lib, base = S.libBase;
+  await Promise.all(lib.books.filter(b => !b.cover).map(async b => {
+    const dir = base + encodeURIComponent(b.id) + '/';
+    try { const p = Read.shelfPicture(await getJson(dir + 'book.json')); if (p && S.lib === lib) S.libPic[b.id] = dir + p; } catch { /* the name shows */ }
+  }));
+  if (S.lib === lib && Object.keys(S.libPic).length) render();
 }
 async function loadBook(id) {
   if (S.books[id] && !S.books[id].error) return;
@@ -227,6 +238,8 @@ function onRoute() {
     Object.assign(S, { pop: null, delC: null, editC: null, sendAsk: null });
   }
   if (GAL.id && !(r.view === 'book' && r.id === GAL.id && r.tab === 'layout')) galleryClose();   // left the Layout tab: nothing stays tried
+  // Each visit to the Layout tab reads the book's voices again, so the Preview follows ones recorded on another device (Larry, PR #51)
+  if (r.view === 'book' && r.tab === 'layout' && (prev.view !== 'book' || prev.tab !== 'layout' || prev.id !== r.id)) delete EPV.asked[r.id];
   if (r.view === 'book' && r.tab === 'story') S.scene[r.id] = r.n;
   if (r.view === 'book' && !S.me && !S.nameSheet) openId();
   if (r.view !== 'book') S.nameSheet = false;
@@ -300,7 +313,7 @@ function readHome() {
       // The book's toy in the holiday scene: admins only, on the real Library (v0.12.0 B5, Owner 2 Dec: "a Nutcracker toy … in the background")
       ...(S.acct?.role === 'admin' && !S.sample ? [{ act: 'toy-set', icon: 'toy', label: T(b.toy ? 'toyChange' : 'toySet'), sub: T('toySub'), disabled: !!S.toyBusy },
         ...(b.toy ? [{ act: 'toy-remove', icon: 'close', label: T('toyRemove'), disabled: !!S.toyBusy }] : [])] : [])];
-    return { id: b.id, title, cover: b.cover && S.libBase + b.cover, toy: b.toy && S.libBase + b.toy, langs, isNew: Read.isNew(b, S.places), menu,
+    return { id: b.id, title, cover: b.cover ? S.libBase + b.cover : S.libPic[b.id] || '', toy: b.toy && S.libBase + b.toy, langs, isNew: Read.isNew(b, S.places), menu,
       at: p && p.at >= 1 && p.at <= p.m ? p.at : 0 };
   };
   const books = lib.map(view);
@@ -790,7 +803,7 @@ async function abMake(id, opts = null) {
   S.ab = { id, tok, opts, step: 'making', n: 0, m: 0, who: '', langs: [] };
   if (lay) {                                    // the Layout tab has not read this book's voices yet
     render();
-    await Promise.all([loadTakes(id), loadVoices(id)]).catch(() => {});
+    await Promise.all([loadTakes(id, true), loadVoices(id, true)]).catch(() => {});
     if (!live()) return;
   }
   const heard = own ? ownTakes(id) : heardTakes(id), v = own ? { vid: ME_V } : pickedVoice(id);
@@ -818,7 +831,7 @@ async function abMake(id, opts = null) {
     const info = Epub.plan({ story, shown, heard, playable, noTitle: !titlesOn() });
     if (!info.pages.length && !lay) { S.ab = { ...S.ab, step: 'none', info }; return render(); }
     const quiet = !info.pages.length;           // the Layout tab's file goes out all the same, without sound
-    const pics = { pages: {} };
+    const pics = { pages: {} }, nopic = [];
     for (const [which, path] of want) {
       let bytes;
       if (lay) {                                // the shelf's own copy of the picture; one that is gone leaves its page without
@@ -831,7 +844,7 @@ async function abMake(id, opts = null) {
       }
       if (!live()) return;
       const pic = bytes && { path: `img/${which === 'front' || which === 'back' ? which : 'p' + which}.${(path.split('.').pop() || 'jpg').toLowerCase()}`, bytes };
-      if (!pic) { step(); continue; }
+      if (!pic) { if (typeof which === 'number') nopic.push(which); step(); continue; }   // named in the sheet (Larry, PR #51)
       if (which === 'front' || which === 'back') pics[which] = pic; else pics.pages[which] = pic;
       step();
     }
@@ -841,7 +854,7 @@ async function abMake(id, opts = null) {
       labels: { cover: T('rdCover'), page: n => T('rdPage', { n, m: story.length }), play: T('abPlay') }, modified: new Date().toISOString().replace(/\.\d+Z$/, 'Z') });
     const blob = new Blob([zipStore(files)], { type: 'application/epub+zip' });
     if (!live()) return;
-    Object.assign(S.ab, { step: 'ready', info, blob, quiet, name: fileSafe(`${title}${narrator && !quiet ? ` (${narrator})` : ''}`) + '.epub' });
+    Object.assign(S.ab, { step: 'ready', info, blob, quiet, nopic, name: fileSafe(`${title}${narrator && !quiet ? ` (${narrator})` : ''}`) + '.epub' });
   } catch { if (!live()) return; S.ab.step = 'fail'; }
   render();
 }
@@ -904,6 +917,7 @@ function abSheet() {
     // No sound in the file: no voice at all (say so), or one Apple Books cannot play (name those pages, as the reader's sheet does).
     body = A.quiet && !I.silent.length ? `<p class="abnote" id="ab-quiet">${esc(T('abQuiet'))}</p>`
       : note(I.silent, 'abSilent1', 'abSilentN') + (A.quiet ? '' : note(I.missing, 'rdVcMissing1', 'rdVcMissingN'));
+    body += note(A.nopic, 'abNoPic1', 'abNoPicN');
     acts = close('cancel') + `<button class="btn primary bigbtn" data-act="ab-save">${esc(T('abOpen'))}</button>`;
   }
   return `<div class="sheetbox" data-act="ab-close"><section class="card absheet" role="dialog" aria-modal="true" aria-labelledby="abh" data-stop="1">
@@ -1893,8 +1907,8 @@ function mountLayoutPreview() {
   if ((!TB.kit() || !LS.options()) && !PV.kitAsked) { PV.kitAsked = true; Promise.all([TB.loadKit(), LS.loadOptions()]).then(render, e => { PV.kitAsked = false; console.warn('templates kit', e); }); }
   const data = layoutData(rec), target = layoutTarget(rec);
   if (data.single && !EPV.asked[rec.id]) {    // an ePUB layout: this book's voice, for the cover's ▶ and the Export sheet
-    EPV.asked[rec.id] = true;
-    Promise.all([loadTakes(rec.id), loadVoices(rec.id)]).then(() => { if (S.mine?.rec === rec && S.route.tab === 'layout') render(); }, () => {});
+    EPV.asked[rec.id] = true;                 // read again on each visit: voices recorded on another device since show up
+    Promise.all([loadTakes(rec.id, true), loadVoices(rec.id, true)]).then(() => { if (S.mine?.rec === rec && S.route.tab === 'layout') render(); }, () => {});
   }
   const key = JSON.stringify([rec.id, target, layoutSettings(rec), rec.edits || [], data.pending ? 'wait' : data.error ? 'error' : data.single ? EPV.key : TB.idOf(target) ? TPL.key : '']);
   if (!PV.host) {
@@ -2647,7 +2661,11 @@ document.addEventListener('compositionend', () => {
 });
 // Leaving the page (closing the tab, switching app on a phone): save now.
 window.addEventListener('pagehide', flushSave);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') return flushSave();
+  // back on the Layout tab (perhaps after recording on another device): read the voices again
+  if (S.route.view === 'book' && S.route.tab === 'layout' && S.mine?.rec) { delete EPV.asked[S.mine.rec.id]; render(); }
+});
 
 // Read: swipe sideways to turn the page; re-check the story fit when a picture finishes loading.
 let touchX = null, touchY = null;
