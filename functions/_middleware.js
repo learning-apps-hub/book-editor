@@ -6,7 +6,8 @@ import { HEADERS } from '../server/headers.js';
 import { alertFailure } from '../server/alert.js';
 import { readCookie, sessionUser, makeCookie, clearCookie, hasCookie, SESSION_DAYS } from '../server/session.js';
 
-const OPEN = [/^\/signin(\/|$)/, /^\/join(\/|$)/, /^\/sso\/?$/, /^\/signout\/?$/, /^\/404\.html$/];
+// /api/publisher/books: eBooks' server, no cookie; every request there is signed and checked (server/publisher.js).
+const OPEN = [/^\/signin(\/|$)/, /^\/join(\/|$)/, /^\/sso\/?$/, /^\/signout\/?$/, /^\/404\.html$/, /^\/api\/publisher\/books\/?$/];
 const REFRESH_AFTER_S = 30 * 86400;          // a cookie in use is renewed once a month, so active people never get signed out
 
 function harden(res) {
