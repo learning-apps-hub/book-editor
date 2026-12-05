@@ -11,7 +11,7 @@
 import { sameOrigin, readPeople, cleanEmail, HttpError, json, errorResponse } from '../../../server/access.js';
 import { requireAdmin } from '../../../server/session.js';
 import {
-  readIndex, writeIndex, listAll, deleteAll, picturePaths, shelfPicture, bookPrefix, typeOf, toyKey, toyKind, ID_RE, V_RE, PATH_RE, TOY_RE, MAX_BOOKS, MAX_FILE, MAX_TOY,
+  readIndex, writeIndex, listAll, deleteAll, commitUpload, bookPrefix, typeOf, toyKey, toyKind, ID_RE, V_RE, PATH_RE, MAX_FILE, MAX_TOY,
 } from '../../../server/library.js';
 
 async function body(request) {
@@ -23,8 +23,6 @@ async function body(request) {
 const cleanId = x => { const id = String(x ?? ''); if (!ID_RE.test(id)) throw new HttpError(400, 'bad-book'); return id; };
 const stamp = () => new Date().toISOString().replace(/\D/g, '').slice(0, 14);
 const rand6 = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
-const strMap = (o, max) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {})
-  .filter(([k, v]) => typeof k === 'string' && k.length <= 40 && typeof v === 'string').slice(0, 60).map(([k, v]) => [k, v.slice(0, max)]));
 
 export async function onRequestGet({ request, env }) {
   try {
@@ -65,39 +63,6 @@ async function putToy(env, id, request) {
   return next.map(({ v, ...x }) => x);
 }
 
-async function commit(env, me, id, v) {
-  if (!V_RE.test(v)) throw new HttpError(400, 'bad-upload');
-  const pre = bookPrefix(id, v);
-  const get = async name => { const o = await env.LIBRARY.get(pre + name); if (!o) throw new HttpError(400, 'missing-' + name.split('.')[0]); return o.json().catch(() => { throw new HttpError(400, 'bad-' + name.split('.')[0]); }); };
-  const book = await get('book.json'), story = await get('story.json');
-  if (book?.format !== 'book-editor-book') throw new HttpError(400, 'not-a-book');
-  if (book.formatVersion !== 1) throw new HttpError(400, 'too-new');
-  if (book.id !== id) throw new HttpError(400, 'bad-book');
-  if (!Array.isArray(story)) throw new HttpError(400, 'bad-story');
-  const files = await listAll(env, pre), have = new Map(files.map(o => [o.key.slice(pre.length), o.size]));
-  const pics = picturePaths(book);
-  const missing = pics.filter(p => !PATH_RE.test(p) || !have.has(p));
-  if (missing.length) throw new HttpError(400, 'missing-pictures');
-  const bytes = [...have.values()].reduce((n, s) => n + s, 0);
-  const { books, etag } = await readIndex(env);
-  const old = books.find(b => b.id === id);
-  if (!old && books.length >= MAX_BOOKS) throw new HttpError(400, 'too-many');
-  const languages = Array.isArray(book.languages) ? book.languages.filter(l => typeof l === 'string').slice(0, 40) : [];
-  const front = shelfPicture(book);   // the shelf shows a picture, never just the name
-  const entry = {
-    id, v, bookVersion: Number(book.bookVersion) || 1, ...(Number(book.round) > 1 ? { round: Number(book.round) } : {}),
-    titles: strMap(book.titles, 200), languages, languageNames: strMap(book.languageNames, 60),
-    ...(typeof front === 'string' && have.has(front) ? { cover: `${id}/${front}` } : {}),
-    shared: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), bytes, scenes: story.length,
-    access: old?.access || {}, ...(old?.toy ? { toy: old.toy } : {}), by: me.email,
-  };
-  await writeIndex(env, old ? books.map(b => b.id === id ? entry : b) : [...books, entry], etag);
-  // The new copy is live: drop the old one and any upload that was never finished.
-  const stale = (await listAll(env, `books/${id}/`)).map(o => o.key).filter(k => !k.startsWith(pre) && !TOY_RE.test(k.slice(`books/${id}/`.length)) && !k.startsWith(`books/${id}/voices/`));   // toy + voices stay
-  await deleteAll(env, stale);
-  return entry;
-}
-
 export async function onRequestPost({ request, env }) {
   try {
     sameOrigin(request);
@@ -109,7 +74,7 @@ export async function onRequestPost({ request, env }) {
       return json({ v: `v${n}-${stamp()}-${rand6()}` });
     }
     if (b.action === 'commit') {
-      const entry = await commit(env, me, id, String(b.v || ''));
+      const entry = await commitUpload(env, id, String(b.v || ''), { by: me.email });
       const { books } = await readIndex(env);
       return json({ books: books.map(({ v, ...x }) => x), added: entry.id });
     }

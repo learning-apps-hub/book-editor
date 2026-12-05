@@ -184,8 +184,8 @@ await R2.put('books/fox/v0-old/book.json', '{}');
 const stale = (await L.listAll(env, 'books/fox/')).map(o => o.key)
   .filter(k => !k.startsWith('books/fox/v1-20261203000000-aaaaaa/') && !L.TOY_RE.test(k.slice('books/fox/'.length)) && !k.startsWith('books/fox/voices/'));
 eq(stale, ['books/fox/v0-old/book.json'], 'the clean-up rule after an upload leaves voices alone');
-ok(/!k\.startsWith\(`books\/\$\{id\}\/voices\/`\)/.test(await (await import('node:fs/promises')).readFile(new URL('../../functions/api/admin/books.js', import.meta.url), 'utf8')),
-  'books.js uses that rule');
+ok(/!k\.startsWith\(`books\/\$\{id\}\/voices\/`\)/.test(await (await import('node:fs/promises')).readFile(new URL('../library.js', import.meta.url), 'utf8')),
+  'the shared commit (server/library.js) uses that rule');
 r = await adm('boss@example.com', { id: 'fox', vid: vEd, action: 'remove' });
 eq([r.status, R2.keys().some(k => k.includes(vEd))], [200, false], 'author removes Ed’s voice: every file gone');
 eq((await adm('boss@example.com', { id: 'fox', vid: vEd, action: 'remove' })).status, 404, 'removing it twice');

@@ -96,3 +96,41 @@ export function picturePaths(book) {
   for (const group of Object.values(book?.pictures || {})) for (const p of Object.values(group || {})) if (typeof p === 'string') out.add(p);
   return [...out];
 }
+
+const strMap = (o, max) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {})
+  .filter(([k, v]) => typeof k === 'string' && k.length <= 40 && typeof v === 'string').slice(0, 60).map(([k, v]) => [k, v.slice(0, max)]));
+
+/** Check an upload slot and put it in the Library (admin upload and the eBooks publisher share this one path).
+ *  `access` given → the book's new access map, set in the same index write; left out → the old map stays. */
+export async function commitUpload(env, id, v, { by, access } = {}) {
+  if (!V_RE.test(v)) throw new HttpError(400, 'bad-upload');
+  const pre = bookPrefix(id, v);
+  const get = async name => { const o = await env.LIBRARY.get(pre + name); if (!o) throw new HttpError(400, 'missing-' + name.split('.')[0]); return o.json().catch(() => { throw new HttpError(400, 'bad-' + name.split('.')[0]); }); };
+  const book = await get('book.json'), story = await get('story.json');
+  if (book?.format !== 'book-editor-book') throw new HttpError(400, 'not-a-book');
+  if (book.formatVersion !== 1) throw new HttpError(400, 'too-new');
+  if (book.id !== id) throw new HttpError(400, 'bad-book');
+  if (!Array.isArray(story)) throw new HttpError(400, 'bad-story');
+  const files = await listAll(env, pre), have = new Map(files.map(o => [o.key.slice(pre.length), o.size]));
+  const pics = picturePaths(book);
+  const missing = pics.filter(p => !PATH_RE.test(p) || !have.has(p));
+  if (missing.length) throw new HttpError(400, 'missing-pictures');
+  const bytes = [...have.values()].reduce((n, s) => n + s, 0);
+  const { books, etag } = await readIndex(env);
+  const old = books.find(b => b.id === id);
+  if (!old && books.length >= MAX_BOOKS) throw new HttpError(400, 'too-many');
+  const languages = Array.isArray(book.languages) ? book.languages.filter(l => typeof l === 'string').slice(0, 40) : [];
+  const front = shelfPicture(book);   // the shelf shows a picture, never just the name
+  const entry = {
+    id, v, bookVersion: Number(book.bookVersion) || 1, ...(Number(book.round) > 1 ? { round: Number(book.round) } : {}),
+    titles: strMap(book.titles, 200), languages, languageNames: strMap(book.languageNames, 60),
+    ...(typeof front === 'string' && have.has(front) ? { cover: `${id}/${front}` } : {}),
+    shared: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), bytes, scenes: story.length,
+    access: access || old?.access || {}, ...(old?.toy ? { toy: old.toy } : {}), by,
+  };
+  await writeIndex(env, old ? books.map(b => b.id === id ? entry : b) : [...books, entry], etag);
+  // The new copy is live: drop the old one and any upload that was never finished.
+  const stale = (await listAll(env, `books/${id}/`)).map(o => o.key).filter(k => !k.startsWith(pre) && !TOY_RE.test(k.slice(`books/${id}/`.length)) && !k.startsWith(`books/${id}/voices/`));   // toy + voices stay
+  await deleteAll(env, stale);
+  return entry;
+}
