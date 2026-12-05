@@ -24,7 +24,8 @@ POST bodies are JSON (`content-type: application/json`), at most 64 KB.
 - Every email must already be on Book Editor's People list, every value `read` or `edit`, each person once, at
   most 200. One bad entry refuses the whole commit (`400 bad-access`) and nothing changes.
 - `{}` is allowed: then only Book Editor's admins see the book.
-- The map replaces the book's map. To keep someone, send them again.
+- The map replaces the book's map. To keep someone, send them again. This holds for a book of the same id that an
+  admin uploaded and shared by hand too: always send the full reader list.
 
 ### Retrying
 
